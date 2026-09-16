@@ -53,12 +53,24 @@ dependencies = [
     "sentencepiece",
     "vllm>=0.22.0",
     "matplotlib-venn>=1.1.2",
+
+    # --- Linear Probe embedding study (docs/plan.md) ---
+    "timm>=0.9.8",
+    "xformers>=0.0.18",
+    "umap-learn",
+    # Gated model, license acceptance + HF_TOKEN required (see lib/vlm_features.py).
+    "conch @ git+https://github.com/Mahmoodlab/CONCH.git",
 ]
 
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+# conch を git+https の直接参照で入れているため必要
+# （hatchlingはデフォルトでdirect referenceのビルドを拒否する）
+[tool.hatch.metadata]
+allow-direct-references = true
 
 # lib をパッケージとして認識させる設定
 [tool.hatch.build.targets.wheel]

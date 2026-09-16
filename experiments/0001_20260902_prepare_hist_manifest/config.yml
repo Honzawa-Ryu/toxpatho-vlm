@@ -1,0 +1,10 @@
+# ============================================================
+# Experiment Configuration
+# ============================================================
+# Builds the per-patch manifest (data/hist_classification/*.zip) with
+# organ/species/stain labels and slide-level outer-fold assignment.
+# See docs/plan.md (dataset scope + section 5.2).
+# ============================================================
+
+seed: 42
+n_outer_splits: 5

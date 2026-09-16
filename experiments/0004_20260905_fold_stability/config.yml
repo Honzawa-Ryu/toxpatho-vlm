@@ -1,0 +1,17 @@
+# ============================================================
+# Experiment Configuration
+# ============================================================
+# Re-runs experiment 0003's nested probe under several independent slide-level
+# fold assignments, to test whether the model ranking survives re-splitting.
+# Needed because six of seven MT organs have only 6-18 slides, so each test
+# fold holds 1-4 slides of those classes. See experiment.py docstring.
+# ============================================================
+
+seed: 42
+manifest_path: "outputs/0001_20260902_prepare_hist_manifest/default/manifest.parquet"
+embeddings_exp: "0002_20260902_extract_patch_embeddings"
+
+# Fold assignments to try: seeds 0..n_seeds-1 (independent of the probe's own
+# internal seed, which follows the fold seed so the inner CV also re-randomizes).
+n_seeds: 10
+n_splits: 5

@@ -2,6 +2,57 @@
 
 SlurmおよびPBS (qsub/Miyabi) ベースの実験管理システムです。自動でスケジューラを判別し、実験の作成・投入・通知・再開をコマンド一つで行えます。
 
+---
+
+## 🔬 検証プロジェクト: 病理組織パッチ分類における潜在表現評価（完了）
+
+マウス・ラット組織パッチ画像（HE / Masson Trichrome染色、7臓器）を対象に、病理特化基盤モデル（CONCH, UNI）・汎用VLM（Gemma 3, PaliGemma 2）・汎用ベースライン（CLIP, SigLIP）の潜在表現をNested Group-CV Linear Probeで定量評価した検証プロジェクトです。方法論の詳細（データリーク対策・階層的Bootstrap等）は [`docs/plan.md`](./docs/plan.md) を参照してください。
+
+### 実験一覧
+
+| 実験 | 内容 |
+| --- | --- |
+| `experiments/0001_20260902_prepare_hist_manifest` | マニフェスト構築 + スライド単位Outer Fold割当 |
+| `experiments/0002_20260902_extract_patch_embeddings` | モデルごとの特徴抽出（vision CLS/GAP, LLM最終層） |
+| `experiments/0003_20260902_eval_linear_probe` | Nested Group-CV Linear Probe + 階層的Bootstrap + UMAP（本番評価） |
+| `experiments/0004_20260905_fold_stability` | 0003のOuter Fold割当を10通りの乱数シードで振り直し、順位が特定の分割に依存していないかを検証 |
+
+### 主要な結果（balanced accuracy、`scripts/compare_probe_results.py` で集計）
+
+| 順位 | MT染色（7臓器, n_slides=442） | HE染色（3臓器, n_slides=780） |
+| --- | --- | --- |
+| 1 | UNI: vision_cls — **0.963** | UNI: vision_cls / vision_gap — **0.979** |
+| 2 | CONCH: vision_cls — 0.953 | CONCH: vision_gap / vision_cls — 0.976 |
+| 3 | PaliGemma2-10B: vision_gap — 0.938 | PaliGemma2-3B: vision_gap — 0.971 |
+| 4 | SigLIP: vision_gap — 0.927 | SigLIP: vision_gap — 0.967 |
+| 5 | Gemma3-12B: llm_avg — 0.906 | Gemma3-12B: llm_avg — 0.952 |
+
+全ペア比較（Holm-Bonferroni補正済み、`experiments/0003.../bootstrap_replicates.npz` によるスライド単位の対応ありBootstrap検定）と、Fold割当を変えた頑健性チェック（0004）の結果は以下の通り。
+
+1. **病理特化エンコーダ（UNI/CONCH）が汎用モデルに対して統計的に頑健な優位性を持つ。** HE（3臓器）ではUNIとCONCHの差はHolm補正後に非有意だが、MT/ALL（7臓器）ではUNIが有意に上回る（p<0.001）。7臓器という難しい設定ほど病理特化事前学習の効果が際立つ。
+2. **汎用VLMのvision towerはモデル規模を上げても伸びない。** PaliGemma2-3B→10B、Gemma3-4B→12Bのスケールアップは、いずれのstrataでも統計的に有意な改善を生んでいない（ほぼ全てns）。
+3. **LLM最終層のプーリング（llm_avg）は、同一モデルのvision tower出力より一貫して有意に悪い。** 例: `gemma3-4b:vision_gap` vs `gemma3-4b:llm_avg` は全stratumでHolm補正後も有意（p<0.001）。plan.md 5.1に記載したCausal Mask（単方向アテンション）による情報統合の非対称性という設計上の限界と整合する。
+4. **CLIP/SigLIP（自然画像事前学習）は中位。** 病理特化・VLM vision towerには有意に劣るが、一部llm_avg系とは非有意な場合もある。
+5. **順位は特定のFold分割のアーティファクトではない。** 実験0004でFold割当を10シード分振り直した結果、MT染色上位4手法のSD（0.003〜0.006）は手法間の差（0.01〜0.04）より一桁小さく、0003の順位は再現する。
+6. **正則化グリッドの端で最良Cが選ばれたrunは無し**（C-grid boundary audit）。グリッド範囲がスコアを不当に抑えている懸念はない。
+
+### 既知の限界
+
+* CONCH/UNIはHugging Faceのgatedリポジトリ（機関メールでのライセンス同意 + `HF_TOKEN`が必要）であり、本サンドボックス環境ではダウンロード動作を実地確認できていない（`lib/vlm_features.py` docstring参照）。
+* 自己回帰型LLM（Gemma 3, PaliGemma 2）のLLM最終層はCausal Maskの制約上、双方向アテンションを持つViT系エンコーダと「同一土俵」の比較ではない（plan.md 5.1）。
+
+### 再現方法
+
+```bash
+# 各モデル×pooling×stainのサマリー表・ペア検定・C-gridの端監査を表示
+uv run python scripts/compare_probe_results.py
+
+# 指標や染色を絞る場合
+uv run python scripts/compare_probe_results.py --metric macro_f1 --stain mt
+```
+
+---
+
 ## 💡 基本コンセプト
 
 本システムは、主に以下の2点によって動作します。

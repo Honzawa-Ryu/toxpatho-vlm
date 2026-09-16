@@ -1,0 +1,32 @@
+# ============================================================
+# Experiment Configuration
+# ============================================================
+# Extracts frozen-encoder embeddings for every patch in the manifest built by
+# experiment 0001, for one model (swept via run_slurm.sh GRID_ARGS --model).
+# See docs/plan.md sections 3/5.1/5.4.
+# ============================================================
+
+seed: 42
+manifest_path: "outputs/0001_20260902_prepare_hist_manifest/default/manifest.parquet"
+
+# Written to disk every `shard_size` patches (docs/plan.md: don't accumulate
+# results in memory only -- write incrementally).
+shard_size: 500
+
+# Cap on patches drawn per slide, applied ONLY to `*-probe` model keys (the
+# eight main models always use every patch). Those variants run four LLM
+# forward passes per patch, so the full sweep would take ~a day. Whole slides
+# are never dropped -- several organs have <20 slides, so losing any would gut
+# the class; only the patch count per slide is capped. See experiment.py.
+probe_max_patches_per_slide: 150
+
+# Macenko color normalization is only valid for H&E (docs/plan.md 5.4); MT
+# patches skip color normalization but still get background masking.
+apply_macenko_for_he: true
+background_white_threshold: 235
+background_max_white_frac: 0.9
+
+# Fixed prompt used for every patch when extracting the LLM final-layer
+# representation of VLMs (docs/plan.md 5.1 -- must be identical across all
+# patches so the only varying input is the image).
+llm_prompt: "Extract features for pathology tissue classification."

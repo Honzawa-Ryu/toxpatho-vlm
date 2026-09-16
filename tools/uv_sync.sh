@@ -17,10 +17,18 @@ echo "=========================================="
 # Execute uv sync inside the Apptainer container
 # Note: 'cd' into PROJECT_ROOT inside the container to ensure .venv is created in the right place
 apptainer exec --nv "${SIF_PATH}" bash -c "
+    set -euo pipefail
     cd ${PROJECT_ROOT}
     uv sync
 "
+EXIT_CODE=$?
 
 echo "=========================================="
-echo "uv sync completed successfully."
+if [ "${EXIT_CODE}" -eq 0 ]; then
+    echo "uv sync completed successfully."
+else
+    echo "❌ uv sync FAILED (exit code: ${EXIT_CODE}). See output above for details."
+fi
 echo "=========================================="
+
+exit "${EXIT_CODE}"

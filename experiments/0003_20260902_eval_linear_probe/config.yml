@@ -1,0 +1,11 @@
+# ============================================================
+# Experiment Configuration
+# ============================================================
+# Nested Group-CV Linear Probe + hierarchical bootstrap + UMAP, per model /
+# pooling / stain (swept via run_slurm.sh GRID_ARGS). See docs/plan.md 5.2-5.5.
+# ============================================================
+
+seed: 42
+manifest_path: "outputs/0001_20260902_prepare_hist_manifest/default/manifest.parquet"
+embeddings_exp: "0002_20260902_extract_patch_embeddings"
+n_bootstrap: 1000
