@@ -83,3 +83,24 @@ def inner_folds(outer_train_folds: list[int]) -> list[tuple[list[int], int]]:
 
 def to_device(a: np.ndarray, device: str = "cuda") -> torch.Tensor:
     return torch.from_numpy(np.ascontiguousarray(a, dtype=np.float32)).to(device)
+
+
+def evaluate_sets(P: pd.DataFrame, score: str, run_folds: list[int], within_wsi_auroc, mp: int, mn: int) -> tuple[dict, list[dict]]:
+    """P の列: fold, y, compound, slide_id, is_N1/is_N2/is_N3, score。N1/N2/N3 ごとに、外側 fold の WSI 内 AUROC（化合物平均）の平均と、
+    WSI をまたいだ AUROC の平均を返す。2 つ目の戻り値は WSI ごとの行（ブートストラップ用）。"""
+    from sklearn.metrics import roc_auc_score
+
+    summ, rows = {}, []
+    for neg in ("N1", "N2", "N3"):
+        Q = P[(P["y"] == 1) | P[f"is_{neg}"]]
+        fv, pv = [], []
+        for k in run_folds:
+            Qk = Q[Q["fold"] == k]
+            pw = within_wsi_auroc(Qk, score, "y", mp, mn)
+            if len(pw):
+                fv.append(pw.groupby("compound")["auroc"].mean().mean())
+                rows += [{"neg": neg, "fold": k, **r} for r in pw.to_dict("records")]
+            if Qk["y"].nunique() == 2:
+                pv.append(roc_auc_score(Qk["y"], Qk[score]))
+        summ[neg] = {"within_wsi": float(np.mean(fv)) if fv else float("nan"), "pooled": float(np.mean(pv)) if pv else float("nan")}
+    return summ, rows

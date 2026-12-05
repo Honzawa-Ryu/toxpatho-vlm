@@ -26,7 +26,7 @@ def main() -> None:
     sys.path.insert(0, str(project_root))
     from lib.output_utils import complete_run, get_run_dir, write_run_metadata
     from lib.probe import eval_sets, inner_folds
-    from lib.token_head import pooled_logits, train_head
+    from lib.token_head import cv_token_head
     from lib.within_wsi_eval import compound_capped_weights, within_wsi_auroc
 
     ap = argparse.ArgumentParser()
@@ -108,38 +108,10 @@ def main() -> None:
         for negmode in config["neg_modes"]:
             train_neg = S["N1"] if negmode == "plain" else S["N2"]
             usable = S["pos"] | train_neg
-            tok_scores = np.full((N, n_tok), np.nan, dtype=np.float16)
-            patch_scores = np.full(N, np.nan)
-            chosen = {}
-            for k in run_folds:
-                tr_folds = [f for f in range(config["n_folds"]) if f != k]
-                grid = {}
-                for itr_f, v in inner_folds(tr_folds):
-                    itr = np.where(usable & np.isin(fold, itr_f))[0]
-                    iv = np.where(usable & (fold == v))[0]
-                    w = compound_capped_weights(comp_all[itr], y[itr], config["compound_cap"])
-                    for lr in hc["lr_grid"]:
-                        for tau in hc["temperature_grid"]:
-                            h = train_head(T, itr, y, w, lr, tau, hc["steps"], hc["eval_every"], iv, lambda s: wsi_auc(iv, y, s))
-                            for e in h["hist"]:
-                                grid.setdefault((lr, tau, e["step"]), []).append(e["val"])
-                means = {key: float(np.nanmean(v)) for key, v in grid.items()}
-                inner_rows += [{"task": task, "neg_mode": negmode, "fold": k, "lr": a, "tau": b_, "step": c, "inner_auroc": m}
-                               for (a, b_, c), m in means.items()]
-                top = max(means.values())
-                lr, tau, step = sorted(key for key, m in means.items() if m >= top - config["tie_eps"])[0]
-                chosen[k] = {"lr": lr, "tau": tau, "step": step, "inner_auroc": top,
-                             "at_edge_lr": lr in (hc["lr_grid"][0], hc["lr_grid"][-1])}
-                tr = np.where(usable & (fold != k))[0]
-                te = np.where(fold == k)[0]
-                w = compound_capped_weights(comp_all[tr], y[tr], config["compound_cap"])
-                h = train_head(T, tr, y, w, lr, tau, step, step)
-                e = h["hist"][-1]
-                with torch.no_grad():
-                    s, tl = pooled_logits(T[torch.from_numpy(te).cuda()], e["wt"], e["b"], tau, return_tokens=True)
-                patch_scores[te] = s.cpu().numpy()
-                tok_scores[te] = tl.cpu().numpy().astype(np.float16)
-                log.info(f"{task} {negmode} fold {k} chosen {chosen[k]} ({time.time() - t0:.0f}s)")
+            chosen, patch_scores, tok_scores, rows_ = cv_token_head(
+                T, y, usable, fold, run_folds, config["n_folds"], comp_all, hc, config["compound_cap"], config["tie_eps"],
+                wsi_auc, inner_folds, compound_capped_weights, log)
+            inner_rows += [{"task": task, "neg_mode": negmode, **r} for r in rows_]
             np.save(run_dir / f"token_scores_{task}_{negmode}.npy", tok_scores)
             results.setdefault(task, {}).setdefault("chosen", {})[negmode] = chosen
             P = pd.DataFrame({"row": np.arange(N), "task": task, "neg_mode": negmode, "fold": fold, "y": y, "compound": comp_all,

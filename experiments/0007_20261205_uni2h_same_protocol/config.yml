@@ -1,0 +1,34 @@
+# 0007 UNI2-h を MLLM と同じ手順で学習し直す（docs/preregistration.md 4 節の「UNI2-h」）。
+# 同じパッチ（0010）・同じ外側 fold・同じ負例（N1/N2/N3、共陽性の除外）・同じ探索範囲・同じ内側 CV の選び方。
+# 方式: cls_lr（CLS への L2 ロジスティック回帰、C を内側 CV で選ぶ）、tok_head（パッチトークン 16×16 のヘッド、CLS なし）。
+# 入力は 0010 の 224 px 画像（toxpatho-uni と同じ）。holdout は読まない。
+# 先に、0021（tok_only・CLS 線形、plain の N1）と 0028 の数字との差が ±0.01 以内かを見る（ただし内側 CV の方式が違うので、差が出ても即誤りとはしない）。
+seed: 0
+hf_hub_cache: /workspace/filesrv02/honzawa/data/models/hf_hub
+patches: /workspace/filesrv02/honzawa/toxpatho-uni/outputs/0010_20261130_probe_patch_set_all_labels/default/patches.parquet
+images_224: /workspace/filesrv02/honzawa/toxpatho-uni/outputs/0010_20261130_probe_patch_set_all_labels/default/patches_224_uint8.npy
+patch_table: /workspace/filesrv02/honzawa/01-toxpatho/toxpatho-min-annotation/outputs/0002_20261121_build_dev_patch_table/default/dev_patch_table.parquet
+folds:
+  default: /workspace/filesrv02/honzawa/toxpatho-uni/outputs/0002_20261129_mitosis_inventory_folds/default/compounds.csv
+  single_cell_necrosis: /workspace/filesrv02/honzawa/toxpatho-uni/outputs/0007_20261130_scn_patches_and_cache/default/compound_folds.csv
+targets:
+  mitosis: ["Mitosis"]
+  single_cell_necrosis: ["Necrosis (single cell)", "Single cell necrosis/apoptosis"]
+other_tasks: [mitosis, single_cell_necrosis, inflammatory_infiltrate, necrosis_area, dark_hepatocytes, portal_tract, central_vein]
+neg_modes: [plain, hard]
+n_folds: 5
+outer_folds_to_run: [0]
+C_grid: [0.0001, 0.001, 0.01, 0.1, 1.0, 10.0, 100.0]
+head:
+  lr_grid: [0.01, 0.03, 0.1, 0.3, 1.0]
+  temperature_grid: [5.0, 20.0]
+  steps: 200
+  eval_every: 50
+compound_cap: 150
+tie_eps: 0.001
+min_pos_per_wsi: 1
+min_neg_per_wsi: 10
+batch_size: 128
+reference:   # 既報（toxpatho-uni、5 fold 平均、N1、plain）
+  "0021_tok_only": {mitosis: 0.985, single_cell_necrosis: 0.928}
+  "0021_cls_lr": {mitosis: 0.910, single_cell_necrosis: 0.801}
