@@ -1,0 +1,33 @@
+# 0006 画像トークンのヘッド（プローブ (b)、Qwen2.5-VL-7B、504 px、層ごと）。docs/preregistration.md の 3〜4 節に従う。
+# 1 ジョブ = 1 層。全パッチの画像トークン（その層、324 個 × 3584、fp16、約 22.5 GB）を GPU に載せ、ディスクには保存しない。
+# 画像トークンは指示文によらない（0001）ので、中立の指示文の順伝播から取る。holdout は読まない。
+# 出力: summary（外側 fold の WSI 内 AUROC、N1/N2/N3）、per_wsi.csv、predictions.parquet、
+#       token_scores_<task>_<neg>.npy（test 側のトークンごとのスコア、(N, 324) fp16、行は index と同じ。RQ2 用）
+seed: 0
+model_id: Qwen/Qwen2.5-VL-7B-Instruct
+revision: cc594898137f460bfe9f0759e9844b3ce807cfb5
+size: 504
+neutral_prompt: "Describe this image."
+patches: /workspace/filesrv02/honzawa/toxpatho-uni/outputs/0010_20261130_probe_patch_set_all_labels/default/patches.parquet
+images_256: outputs/0002_20261205_audit_patch_set/default/patches_256_uint8.npy
+patch_table: /workspace/filesrv02/honzawa/01-toxpatho/toxpatho-min-annotation/outputs/0002_20261121_build_dev_patch_table/default/dev_patch_table.parquet
+folds:
+  default: /workspace/filesrv02/honzawa/toxpatho-uni/outputs/0002_20261129_mitosis_inventory_folds/default/compounds.csv
+  single_cell_necrosis: /workspace/filesrv02/honzawa/toxpatho-uni/outputs/0007_20261130_scn_patches_and_cache/default/compound_folds.csv
+targets:
+  mitosis: ["Mitosis"]
+  single_cell_necrosis: ["Necrosis (single cell)", "Single cell necrosis/apoptosis"]
+other_tasks: [mitosis, single_cell_necrosis, inflammatory_infiltrate, necrosis_area, dark_hepatocytes, portal_tract, central_vein]
+neg_modes: [plain, hard]
+n_folds: 5
+outer_folds_to_run: [0]               # まず外側 fold 0 だけ。通ったら [0, 1, 2, 3, 4]
+head:
+  lr_grid: [0.01, 0.03, 0.1, 0.3, 1.0]
+  temperature_grid: [5.0, 20.0]
+  steps: 200
+  eval_every: 50                      # 内側 CV でステップ（50・100・150・200）も選ぶ（toxpatho-uni 0021 と同じ）
+compound_cap: 150
+tie_eps: 0.001
+min_pos_per_wsi: 1
+min_neg_per_wsi: 10
+batch_size: 8
