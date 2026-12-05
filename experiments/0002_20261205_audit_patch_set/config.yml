@@ -1,0 +1,30 @@
+# 0002 パッチ集合の監査（plan.md 3.1・3.3 節、週 1）
+# toxpatho-uni 0010 のパッチ集合を、この研究の評価に使ってよいかを確かめる。学習・評価はしない。GPU は使わない。
+#   (a) 座標: 同じ座標で WSI から 256 px を読み直し、0010 と同じ手順で 224 px に縮めて保存画像と照合
+#   (b) 分割: 全パッチが dev か、化合物・試験・WSI が holdout と重ならないか（名前の揺れも見る）
+#   (c) fold: 全化合物に fold があるか（核分裂像などは 0002、単細胞壊死は 0007 の割り当て）
+#   (d) 難陰性: 目的の所見のポリゴンに触れる「ほかの所見」のパッチ（共陽性）と、複数の課題に入るパッチを数える
+#   (e) RQ2 の対照用: 正例パッチの中での、目的の所見の代表点の相対座標の分布
+#
+# 共陽性と重複の扱い（数える前に固定。plan.md 3.1 節）:
+#   - 目的の所見の評価で、負例（Parenchyma・ほかの所見）のうち目的の所見のどれかのポリゴンに触れるパッチは負例から除く
+#   - 1 パッチは 1 行（0010 はパッチ単位で一意、課題は task__ 列のフラグ）。ある所見の評価では、正例のフラグが立てば正例、
+#     立たず上の除外にも当たらなければ負例として 1 回だけ数える
+seed: 0
+uni_root: /workspace/filesrv02/honzawa/toxpatho-uni/outputs
+patches: 0010_20261130_probe_patch_set_all_labels/default/patches.parquet
+images_224: 0010_20261130_probe_patch_set_all_labels/default/patches_224_uint8.npy
+folds:
+  default: 0002_20261129_mitosis_inventory_folds/default/compounds.csv
+  single_cell_necrosis: 0007_20261130_scn_patches_and_cache/default/compound_folds.csv
+patch_table: /workspace/filesrv02/honzawa/01-toxpatho/toxpatho-min-annotation/outputs/0002_20261121_build_dev_patch_table/default/dev_patch_table.parquet
+split_csv: /workspace/filesrv02/honzawa/02-playground/patch-prototype-making/docs/bayer_split.csv   # toxpatho-kb/splits/bayer_dev_holdout_v1.csv と同一
+geojson_dir: /workspace/filesrv02/honzawa/data/by-tggates-annotations/annotations/geojson
+targets:
+  mitosis: ["Mitosis"]
+  single_cell_necrosis: ["Necrosis (single cell)", "Single cell necrosis/apoptosis"]
+other_tasks: [mitosis, single_cell_necrosis, inflammatory_infiltrate, necrosis_area, dark_hepatocytes, portal_tract, central_vein]
+negative_task: parenchyma
+out_size: 224
+num_workers: 12
+batch_size: 64

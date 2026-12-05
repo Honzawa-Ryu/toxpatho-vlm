@@ -5,7 +5,12 @@
 ## 現在の状態
 
 - 計画は `docs/plan.md` の v0.4。関連研究は `docs/related_work_mllm_internal.md`。
-- 実験はまだ無い。次は週 1（plan.md 5 章の 0001〜0004）。
+- 週 1 を開始（2026-12-05）。クラスタの置き場は `/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm`（WSL から rsync。手元が正）。
+  - 0001 環境の確認（Qwen2.5-VL-7B、回答スコアの候補トークン・格子・指示文の影響・速度）: Grace ジョブ 28303、Creator ジョブ 28299（Creator は通常枠が他プロジェクトで埋まり待ち）
+  - 0002 パッチ集合の監査（座標の照合・分割・fold・難陰性の共陽性・代表点の分布、256 px 画像の保存）: Grace ジョブ 28304
+  - 0003 トークンの格子とポリゴンの重ね合わせ、格子ごとの偶然の水準: Grace ジョブ 28305
+- 環境: SIF は `env/env-$(uname -m).sif`（x86_64 は 00-utils/sif/env.sif へのハードリンク、aarch64 は env.def から Grace でビルド済み、ジョブ 28298）。venv は `.venv-$(uname -m)`（uv.lock 共通、torch 2.11 cu130、transformers 4.57.6）。
+- 実験の作り方: 手元で `CLUSTER_PROJECT_ROOT=/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm bash tools/create_exp.sh <name>` → rsync（outputs・logs・.venv*・env/*.sif は除く）→ `ssh parent_h` で sbatch。Grace で走らせるときは `sbatch -p small-grace`。
 - 本人の決定（2026-12-05、plan.md 9 章）: 所見は核分裂像・単細胞壊死、モデルは Qwen2.5-VL-7B → Patho-R1-7B、このリポジトリで進める、holdout は使用歴ありの最終確認に使う。閉じたモデルは一部のパッチで出力を取り、オープンモデルとの差を見る（10 章）。病理医はだいぶ先なので、当面は病理医なしでできる範囲に絞る（11 章）。
 - クラスタ上の置き場の案: `/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm`（まだ置いていない）。toxpatho-uni は `/workspace/filesrv02/honzawa/toxpatho-uni`、patch-prototype-making は `02-playground/` の下。aarch64 用の SIF は `00-utils/sif/` に無い（env.sif だけ）。
 

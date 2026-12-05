@@ -1,0 +1,19 @@
+# 0003 トークンの格子とポリゴンの重ね合わせ（plan.md 4.2 節、週 1）
+# 0002 で読み直した 256 px のパッチに、Bayer のポリゴン・代表点と、各条件のトークンの格子を重ねた図を作る。
+# 格子の大きさは Qwen2.5-VL のプロセッサの image_grid_thw で確かめる（モデル本体は読まない）。
+# トークンの並び（行優先）と、指示文で画像トークンが変わらないことは 0001 で確かめる。
+seed: 0
+model_id: Qwen/Qwen2.5-VL-7B-Instruct
+audit_dir: outputs/0002_20261205_audit_patch_set/default      # PROJECT_ROOT からの相対
+uni_patches: /workspace/filesrv02/honzawa/toxpatho-uni/outputs/0010_20261130_probe_patch_set_all_labels/default/patches.parquet
+geojson_dir: /workspace/filesrv02/honzawa/data/by-tggates-annotations/annotations/geojson
+targets:
+  mitosis: ["Mitosis"]
+  single_cell_necrosis: ["Necrosis (single cell)", "Single cell necrosis/apoptosis"]
+n_per_target: 10
+# 条件: 名前 → (モデルに入れる辺の長さ, 1 トークンの入力上の大きさ)
+grids:
+  qwen_504: [504, 28]
+  qwen_252: [252, 28]
+  qwen_224: [224, 28]
+  uni2h_224: [224, 14]
