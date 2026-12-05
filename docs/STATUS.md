@@ -6,7 +6,8 @@
 
 - 計画は `docs/plan.md` の v0.4。関連研究は `docs/related_work_mllm_internal.md`。
 - 実験はまだ無い。次は週 1（plan.md 5 章の 0001〜0004）。
-- 本人の回答待ち: plan.md 9 章の 6 項目（所見、モデル、閉じたモデルの利用枠、病理医、置き場、holdout）。
+- 本人の決定（2026-12-05、plan.md 9 章）: 所見は核分裂像・単細胞壊死、モデルは Qwen2.5-VL-7B → Patho-R1-7B、このリポジトリで進める、holdout は使用歴ありの最終確認に使う。閉じたモデルは一部のパッチで出力を取り、オープンモデルとの差を見る（10 章）。病理医はだいぶ先なので、当面は病理医なしでできる範囲に絞る（11 章）。
+- クラスタ上の置き場の案: `/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm`（まだ置いていない）。toxpatho-uni は `/workspace/filesrv02/honzawa/toxpatho-uni`、patch-prototype-making は `02-playground/` の下。aarch64 用の SIF は `00-utils/sif/` に無い（env.sif だけ）。
 
 ## 経緯と判断
 
@@ -28,6 +29,6 @@
 
 ## 次の作業
 
-1. 本人の回答を受けて plan.md 9 章を更新する。
+1. クラスタに置き場を作る（WSL から rsync）。
 2. 週 1: 0001 環境（依存を絞る、Qwen2.5-VL-7B を Creator で動かす、Grace の SIF を調べる）から始める。
 3. 週 1 の終わりに `docs/preregistration.md` を書いて固定する。
