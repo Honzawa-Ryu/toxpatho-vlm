@@ -11,6 +11,22 @@ set -euo pipefail
 # Bootstrap validation
 # =====================================================
 
+# PROJECT_ROOT は scripts/ 配下のヘルパーを読むために最初に必要。この時点では
+# まだ _bootstrap_fail を定義できない（ヘルパー未読込）ので直接失敗させる。
+if [ -z "${PROJECT_ROOT:-}" ]; then
+    printf 'FATAL INIT [MISSING_PROJECT_ROOT]: PROJECT_ROOT is not set. Source slurm_entry.sh from run_slurm.sh.\n' >&2
+    exit 2
+fi
+
+# run_metadata.yaml の読み書きヘルパー。_bootstrap_fail からも使うため先に読む。
+# （以前はこのファイルを python3 + yaml.safe_dump で書いていたが、ホストの
+#  python3 に PyYAML がある保証がなく、シグナルハンドラ内で python を起動する
+#  形にもなっていたため、printf ベースの実装に統一した）
+if ! source "${PROJECT_ROOT}/scripts/metadata.sh"; then
+    printf 'FATAL INIT [METADATA_HELPER_LOAD_FAILED]: could not source scripts/metadata.sh\n' >&2
+    exit 2
+fi
+
 _bootstrap_fail() {
     local reason="$1"
     local detail="$2"
@@ -20,16 +36,14 @@ _bootstrap_fail() {
     if [ -n "${JOB_LOG_DIR:-}" ] && [ -d "${JOB_LOG_DIR}" ]; then
         printf '%s FATAL INIT [%s]: %s\n' "$(date --iso-8601=seconds)" "${reason}" "${detail}" \
             >> "${JOB_LOG_DIR}/bootstrap_failure.log"
-        printf 'status: FAILED\nfailure_phase: bootstrap\nfail_reason: %s\n' "${reason}" \
-            > "${JOB_LOG_DIR}/run_metadata.yaml"
+        metadata_init "${JOB_LOG_DIR}/run_metadata.yaml" \
+            status         "FAILED" \
+            failure_phase  "bootstrap" \
+            fail_reason    "${reason}"
     fi
 
     exit 2
 }
-
-if [ -z "${PROJECT_ROOT:-}" ]; then
-    _bootstrap_fail "MISSING_PROJECT_ROOT" "PROJECT_ROOT is not set. Source slurm_entry.sh from run_slurm.sh."
-fi
 
 if [ -z "${EXP_NAME:-}" ]; then
     _bootstrap_fail "MISSING_EXP_NAME" "EXP_NAME is not set. Source slurm_entry.sh from an experiment run_slurm.sh."
@@ -105,6 +119,17 @@ if ! source "${PROJECT_ROOT}/scripts/notify_slack.sh"; then
     _bootstrap_fail "NOTIFICATION_HELPER_LOAD_FAILED" "Could not source scripts/notify_slack.sh."
 fi
 
+# SIF_PATH の解決規則を tools/uv_sync.sh・tools/start_jupyter.sh と共有する
+# （export済み → .env → env/env.sif）。ここで解決しておかないと、
+# SIF_PATH を export していない環境では _run_single が無言でホスト実行に
+# フォールバックしてしまう。
+if ! source "${PROJECT_ROOT}/scripts/sif_env.sh"; then
+    _bootstrap_fail "SIF_HELPER_LOAD_FAILED" "Could not source scripts/sif_env.sh."
+fi
+
+resolve_sif_path "${PROJECT_ROOT}"
+resolve_venv_dir "${PROJECT_ROOT}"
+
 # run_slurm.sh の #SBATCH --time= を直接読む（run_slurm.sh は #SBATCH ヘッダーに
 # しか --time を持たず、DEFAULT_TIME のようなbash変数はもう存在しないため）。
 if ! JOB_TIME_LIMIT=$(
@@ -129,19 +154,7 @@ update_metadata() {
     local value="$2"
     local yaml_file="${JOB_LOG_DIR}/run_metadata.yaml"
 
-    if ! python3 - "${yaml_file}" "${key}" "${value}" <<'PY'
-from pathlib import Path
-import sys
-import yaml
-
-path = Path(sys.argv[1])
-data = yaml.safe_load(path.read_text())
-if not isinstance(data, dict):
-    raise ValueError(f"Metadata file is not a mapping: {path}")
-data[sys.argv[2]] = sys.argv[3]
-path.write_text(yaml.safe_dump(data, sort_keys=False))
-PY
-    then
+    if ! metadata_set "${yaml_file}" "${key}" "${value}"; then
         printf 'FATAL FINALIZATION: could not record %s=%s in run_metadata.yaml\n' \
             "${key}" "${value}" >&2
         printf '%s FATAL FINALIZATION: could not record %s=%s in run_metadata.yaml\n' \
@@ -157,39 +170,22 @@ PY
 
 GIT_COMMIT=$(git -C "${PROJECT_ROOT}" rev-parse HEAD 2>/dev/null || printf 'unknown')
 
-if ! python3 - \
-    "${JOB_LOG_DIR}/run_metadata.yaml" \
-    "${EXP_NAME}" \
-    "${JOB_ID}" \
-    "${JOB_PARTITION}" \
-    "${NODENAME}" \
-    "${GIT_COMMIT}" \
-    "${JOB_TIME_LIMIT}" \
-    "${RUN_MODE}" \
-    "${ARRAY_TASK_ID}" <<'PY'
-from pathlib import Path
-import sys
-import yaml
-
-data = {
-    "exp_name":   sys.argv[2],
-    "job_id":     sys.argv[3],
-    "partition":  sys.argv[4],
-    "node":       sys.argv[5],
-    "git_commit": sys.argv[6],
-    "time_limit": "unknown" if not sys.argv[7] else sys.argv[7],
-    "run_mode":   sys.argv[8],
-    "status":     "RUNNING",
-}
-
-if sys.argv[8] == "array":
-    data["array_task_id"] = sys.argv[9]
-
-Path(sys.argv[1]).write_text(
-    yaml.safe_dump(data, sort_keys=False)
+METADATA_ARGS=(
+    exp_name   "${EXP_NAME}"
+    job_id     "${JOB_ID}"
+    partition  "${JOB_PARTITION}"
+    node       "${NODENAME}"
+    git_commit "${GIT_COMMIT}"
+    time_limit "${JOB_TIME_LIMIT:-unknown}"
+    run_mode   "${RUN_MODE}"
+    status     "RUNNING"
 )
-PY
-then
+
+if [ "${RUN_MODE}" = "array" ]; then
+    METADATA_ARGS+=(array_task_id "${ARRAY_TASK_ID}")
+fi
+
+if ! metadata_init "${JOB_LOG_DIR}/run_metadata.yaml" "${METADATA_ARGS[@]}"; then
     _bootstrap_fail "METADATA_INITIALIZATION_FAILED" "Could not create ${JOB_LOG_DIR}/run_metadata.yaml."
 fi
 
@@ -593,7 +589,7 @@ _run_single() {
             bash -c "
                 set -euo pipefail
 
-                source ${PROJECT_ROOT}/.venv/bin/activate
+                source ${VENV_DIR}/bin/activate
                 export CUDA_HOME=/usr/local/cuda
 
                 cd ${PROJECT_ROOT}
@@ -601,11 +597,21 @@ _run_single() {
                 ${cmd}
             " 1>&2 &
     else
-        echo "⚠️ Apptainer not found or SIF_PATH not set. Running command on host system."
+        # apptainer/SIF が使えない場合のフォールバック。ホストの環境で動くため
+        # コンテナ内と同じ結果になる保証がなく、再現性の観点では望ましくない。
+        # 本来は make build_env で env/env.sif を用意しておくこと。
+        echo "⚠️ ============================================================" >&2
+        echo "⚠️  FALLBACK: running on the HOST, not inside Apptainer." >&2
+        echo "⚠️    apptainer : $(command -v apptainer || echo 'not found')" >&2
+        echo "⚠️    SIF_PATH  : ${SIF_PATH:-<unset>}" >&2
+        echo "⚠️    exists    : $([ -f "${SIF_PATH:-}" ] && echo yes || echo no)" >&2
+        echo "⚠️  Results are NOT reproducible against the container image." >&2
+        echo "⚠️  Build it with: make build_env p=<partition>" >&2
+        echo "⚠️ ============================================================" >&2
         bash -c "
             set -euo pipefail
-            if [ -f ${PROJECT_ROOT}/.venv/bin/activate ]; then
-                source ${PROJECT_ROOT}/.venv/bin/activate
+            if [ -f ${VENV_DIR}/bin/activate ]; then
+                source ${VENV_DIR}/bin/activate
             fi
             cd ${PROJECT_ROOT}
             ${cmd}
@@ -681,9 +687,13 @@ fi
 # すべての出力を SCRATCH_DIR/outputs/ 配下に書いている。次回以降の
 # completed ガードが正しく機能するよう、scratch を消す前に必ず
 # OUTPUT_DIR（project_root 側）へ回収する。
+# 異常終了（EXIT_CODE!=0 または TERMINATED=1）の場合は不完全な出力で
+# completed ガードを誤らせないよう、sync-back 自体を行わない。
 # =====================================================
 
-if [ "${USE_LOCAL_SSD_OUTPUT:-0}" -eq 1 ] \
+if [ "${EXIT_CODE}" -eq 0 ] \
+   && [ "${TERMINATED}" -eq 0 ] \
+   && [ "${USE_LOCAL_SSD_OUTPUT:-0}" -eq 1 ] \
    && [ -d "${SCRATCH_DIR}/outputs/${EXP_NAME}" ]; then
 
     rsync -a \
@@ -693,14 +703,51 @@ fi
 
 # =====================================================
 # Scratch cleanup
+# SCRATCH_DIR はジョブごとに固有のディレクトリなので、削除せずに残すと
+# ジョブを回すたびに /scratch の使用量が際限なく積み上がっていく。
+# 正常終了（EXIT_CODE=0 かつ TERMINATED=0。Output sync-back が必要な
+# 場合は既にrsync済み）の場合のみ自動削除する。script エラーやシグナル
+# 受信（on_error/on_terminate 経由）で異常終了した場合は削除せず、
+# デバッグ・手動回収のため scratch はそのまま残す。
+#
+# パス検証は realpath でシンボリックリンクや ".." を解決した正規化パス
+# 同士を比較する。SCRATCH_DIR は EXP_NAME を含んで組み立てられており、
+# 単純な文字列前方一致（"${SCRATCH_DIR}" == "/scratch/${USER}/"*）では
+# EXP_NAME に ".." が含まれるケースで /scratch/${USER}/ 配下から実際には
+# 外れたパスを誤って許可してしまうため。
 # =====================================================
 
-if [ -n "${SCRATCH_DIR:-}" ] \
-   && [ -d "${SCRATCH_DIR}" ] \
-   && [[ "${SCRATCH_DIR}" == /scratch/* ]]; then
+SCRATCH_ROOT_REAL=""
+SCRATCH_DIR_REAL=""
 
-    echo "⚠️  Scratch directory used during this run was NOT auto-deleted: ${SCRATCH_DIR}" >&2
+if [ -d "/scratch/${USER}" ]; then
+    SCRATCH_ROOT_REAL=$(realpath -e "/scratch/${USER}" 2>/dev/null || true)
+fi
+
+if [ -n "${SCRATCH_DIR:-}" ] && [ -d "${SCRATCH_DIR}" ]; then
+    SCRATCH_DIR_REAL=$(realpath -e "${SCRATCH_DIR}" 2>/dev/null || true)
+fi
+
+SCRATCH_DIR_IS_SAFE=0
+if [ -n "${SCRATCH_ROOT_REAL}" ] \
+   && [ -n "${SCRATCH_DIR_REAL}" ] \
+   && [ "${SCRATCH_DIR_REAL}" != "${SCRATCH_ROOT_REAL}" ] \
+   && [[ "${SCRATCH_DIR_REAL}" == "${SCRATCH_ROOT_REAL}/"* ]]; then
+    SCRATCH_DIR_IS_SAFE=1
+fi
+
+if [ "${SCRATCH_DIR_IS_SAFE}" -eq 1 ] \
+   && [ "${EXIT_CODE}" -eq 0 ] \
+   && [ "${TERMINATED}" -eq 0 ]; then
+
+    rm -rf "${SCRATCH_DIR_REAL}"
+    echo "🧹 Removed scratch directory: ${SCRATCH_DIR_REAL}"
+
+elif [ "${SCRATCH_DIR_IS_SAFE}" -eq 1 ]; then
+
+    echo "⚠️  Scratch directory used during this run was NOT auto-deleted: ${SCRATCH_DIR_REAL}" >&2
     echo "⚠️  Please remove it manually once no longer needed (node-local SSD capacity)." >&2
+
 fi
 
 # =====================================================

@@ -355,12 +355,18 @@ partition・GPU/CPU/mem/time・time-limit警告用のsignal margin・array/seq�
 
 1. スケジューラ判定（Slurm/PBS/local）と `JOB_ID`/`ARRAY_TASK_ID` 等の環境変数解決
 2. `logs/{exp_name}/{job_id}/run_metadata.yaml` を `status: RUNNING` で初期化し、
-   `logs/{exp_name}/latest` symlinkを更新
+   `logs/{exp_name}/latest` symlinkを更新（書き込みは `scripts/metadata.sh` の
+   printf実装。ホストの`python3`やPyYAMLには依存しない）
 3. `RUN_MODE`（single/array/seq）に応じて `GRID_ARGS`/`GRID_VALUES` から `CONFIGS` を展開
 4. 実行コマンドを `logs/{exp_name}/{job_id}/command.sh` に保存
 5. （`USE_LOCAL_SSD_INPUT=1`の場合）`data/` をノード付属SSDの `SCRATCH_DIR/data/` へ
    rsyncし、`DATASET_DIR` をそちらに向ける
 6. `apptainer exec`（`--nv` でGPU有効化）でコンテナ内、`.venv` を activate した状態で実行
+   （使用するイメージは `scripts/sif_env.sh` の `resolve_sif_path` が
+   「`export`済みの`SIF_PATH` → `.env`の`SIF_PATH` → `env/env.sif`」の順で解決する。
+   イメージが無い場合はホスト側の`.venv`で動くフォールバック経路に落ちるが、
+   コンテナと同じ結果になる保証がないため`slurm.out`に大きな警告を出す。
+   イメージのビルドは `make build_env p=<partition>`、詳細は `README.md` のセットアップ節）
    （`USE_LOCAL_SSD_OUTPUT=1`の場合、`experiment.py`は`OUTPUT_ROOT`
    （`SCRATCH_DIR/outputs`）に出力を書く。completedガードは常に
    `outputs/{exp_name}/`（`/workspace`直下・NFS）側の`completion.json`を見るため、
@@ -370,14 +376,18 @@ partition・GPU/CPU/mem/time・time-limit警告用のsignal margin・array/seq�
    `CANCELLED`/`NODE_FAIL` に更新、Slackへ通知
 8. （`USE_LOCAL_SSD_OUTPUT=1`の場合）`SCRATCH_DIR/outputs/{exp_name}/` を
    `outputs/{exp_name}/`（`/workspace`直下）へrsyncで回収
-9. `SCRATCH_DIR`（`/scratch/${USER}/${EXP_NAME}_${JOB_ID}`）は**自動削除しない**。
-   `rm -rf`は誤削除リスクがあるため使わず、代わりに`slurm.out`へ
-   「削除されていない・手動で消してください」という警告を出すだけに留める
+9. `SCRATCH_DIR`（`/scratch/${USER}/${EXP_NAME}_${JOB_ID}`）はジョブごとに
+   固有のディレクトリのため、削除しないとジョブを回すたびに`/scratch`の
+   使用量が際限なく積み上がってしまう。そのため正常終了パス（ここまでの
+   7〜8を通過した場合）では、パスが`/scratch/${USER}/`配下であることを
+   確認した上で自動的に`rm -rf`で削除する
 
 シグナルハンドラ（`TERM`/`INT`/`USR1`）が設定されており、キャンセルやタイムリミット接近も
-検知して状態を記録・通知します（`TERM`/`INT`受信時も7〜9のステップは実行されるため、
-出力の回収は中断時にも行われます）。scratchの手動クリーンアップが必要な場合は
-`slurm.out`の警告を確認してください。
+検知して状態を記録・通知します。ただし`TERM`/`INT`受信時やスクリプト自体のエラー時は
+上記8〜9のステップ（出力rsync回収・scratch自動削除）を経由せず即座に最終状態を記録するため、
+出力の回収もscratchの削除も行われません。異常終了したジョブのscratchは
+`/scratch/${USER}/${EXP_NAME}_${JOB_ID}`に残るので、必要なデータがあれば
+手動で回収してから削除してください。
 
 `USE_LOCAL_SSD_INPUT`/`USE_LOCAL_SSD_OUTPUT`は`run_slurm.sh`の「Storage」節で
 デフォルト有効（`1`）になっています。`/workspace`側からリアルタイムに出力を監視したい

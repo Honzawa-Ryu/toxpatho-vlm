@@ -1,77 +1,78 @@
 [project]
-name = "template-daily-research-experiments"
+name = "toxpatho-vlm"
 version = "0.1.0"
-description = "Knowledge graph construction and retrieval with PubMed"
+description = "Reading MLLM internal representations for rat liver toxicologic pathology (TG-GATEs, Bayer local annotations), compared with UNI2-h"
 readme = "README.md"
 requires-python = "==3.12.*"
+
+# この研究で使うものだけを置く（テンプレートの既定から vllm・spacy などを外した）。
+# x86_64（Creator）と aarch64（Grace）の両方で同じ uv.lock を使う。
 dependencies = [
-    "jupyterlab",
-    "ipython",
-    "matplotlib",
-    "notebook",
-    "numpy",
-    "optuna",
-    "pandas",
-    "dask",
-    "fastparquet",
-    "lightgbm",
-    "plotly",
-    "polars",
-    "elasticsearch>=8.0.0,<9.0.0",
-    "pyarrow",
+    # --- テンプレート自身が使うもの ---
+    "pyyaml",
+    "python-dotenv",
+    "psutil",
     "tqdm",
     "requests",
-    "scikit-learn",
+
+    # --- データ処理・評価 ---
+    "numpy",
+    "pandas",
+    "pyarrow",
     "scipy",
+    "h5py",
+    "scikit-learn",
+
+    # --- 可視化 ---
+    "matplotlib",
     "seaborn",
 
-    "slackweb",
-    "wandb",
-    "xgboost",
-    "torch==2.11.0+cu130",
-    "torchvision",
-    "torchaudio",
-    "transformers",
-    "datasets",
-    "lxml",
-    "python-dotenv",
-    "cython",
-    "spacy",
-    "fast-langdetect",
-    "scispacy",
-    "duckdb",
-    "pynvml",
-    "psutil",
+    # --- 深層学習 ---
+    "torch==2.11.0",
+    "torchvision==0.26.0",
+    "transformers>=4.57,<4.58",
     "accelerate",
-    "trl",
-    "peft",
-    "evaluate",
-    "bitsandbytes",
-    "safetensors",
     "tokenizers",
+    "safetensors",
     "huggingface-hub",
-    "sentencepiece",
-    "vllm>=0.22.0",
-    "matplotlib-venn>=1.1.2",
+
+    # --- MLLM（Qwen2.5-VL）---
+    "qwen-vl-utils",
+
+    # --- 病理 ---
+    # timm: UNI2-h。shapely: Bayer の GeoJSON。openslide: WSI の読み込み（openslide-bin が共有ライブラリを同梱）。
+    "timm",
+    "shapely",
+    "pillow",
+    "openslide-python",
+    "openslide-bin",
 ]
 
+[project.optional-dependencies]
+notebook = [
+    "jupyterlab",
+    "ipython",
+]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-# lib をパッケージとして認識させる設定
 [tool.hatch.build.targets.wheel]
 packages = ["lib"]
 
-# pytorch index url
+# Creator（ドライバ 595）と Grace（GB10、ドライバ 580 / CUDA 13.0）の両方で動く CUDA 13.0 版。
 [[tool.uv.index]]
 name = "pytorch-cu130"
 url = "https://download.pytorch.org/whl/cu130"
 explicit = true
 
-# strict pytorch to be installed from "pytorch-cu130"
 [tool.uv.sources]
 torch = { index = "pytorch-cu130" }
 torchvision = { index = "pytorch-cu130" }
-torchaudio = { index = "pytorch-cu130" }
+
+[tool.uv]
+environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+]

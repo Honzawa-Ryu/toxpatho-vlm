@@ -234,3 +234,6 @@ experiments/latest
 # agentrun capsule
 .agent-runs/
 .agentrun.lock
+
+# 学習の再開用・副評価用のチェックポイント（共有領域に置くが Git では管理しない）
+/checkpoints/

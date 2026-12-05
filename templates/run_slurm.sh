@@ -1,4 +1,7 @@
 #!/bin/bash
+# ==========================================
+# [EDIT] Resource Configuration
+# ==========================================
 #SBATCH --job-name=__EXP_NAME__
 #SBATCH --partition=__PARTITION__
 #SBATCH --output=__PROJECT_ROOT__/logs/__EXP_NAME__/%j___EXP_NAME__.out
@@ -31,6 +34,14 @@
 export PROJECT_ROOT="__PROJECT_ROOT__"
 export EXP_NAME="__EXP_NAME__"
 
+# 共通の置き場（data/・toxpatho-uni の出力・HF キャッシュ）をコンテナに見せる。
+# 渡し忘れてもエラーにならず「0 件」に見えるだけなので、消さないこと。
+export APPTAINER_BIND="/workspace/filesrv02/honzawa"
+# 重みは共通の HF キャッシュから読む。初めて取得するジョブだけ HF_HUB_OFFLINE=0 にし、
+# 投入前に `source /workspace/filesrv02/honzawa/.workspace_rc` でトークンを渡す。
+export HF_HUB_CACHE="/workspace/filesrv02/honzawa/data/models/hf_hub"
+export HF_HUB_OFFLINE=1
+
 # =====================================================
 # Storage
 # /workspace はNFS（遅い）、/scratch はノード付属のm.2 SSD（速い・ジョブ終了時に
@@ -49,10 +60,15 @@ PYTHON_PATH="${PROJECT_ROOT}/experiments/${EXP_NAME}/experiment.py"
 
 # =====================================================
 # Single run（デフォルト）
+#
+# config.yml は experiment.py が自分の隣から自動で読むため、ここで渡さない
+# （渡すと experiment.py の argparse が未知の引数として exit 2 で落ちる）。
+# ここに足してよいのは GRID_ARGS と同じく experiment.py 側で
+# add_argument() 済みの引数だけ。
 # =====================================================
 
 RUN_MODE="single"
-RUN_COMMAND="python ${PYTHON_PATH} --config config.yml"
+RUN_COMMAND="python ${PYTHON_PATH}"
 
 # =====================================================
 # Array run にしたい場合

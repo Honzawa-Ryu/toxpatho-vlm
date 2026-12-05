@@ -1,0 +1,21 @@
+# 0001 環境の確認（plan.md 5 章・週 1）
+# Qwen2.5-VL-7B を読み、0010 のパッチ数枚で回答スコアと隠れ状態を取る。学習・評価はしない。holdout は読まない。
+# 確かめること:
+#   - Creator（x86_64）と Grace（aarch64）で動くか（variant_key = アーキテクチャ）
+#   - Yes / No の候補トークン（表記ゆれ）と、候補に載る確率の合計
+#   - 画像トークンの数と格子（image_grid_thw）
+#   - 指示文を変えても画像トークンの状態が同じか（画像は指示文より前）
+#   - 1 枚あたりの時間と最大メモリ
+seed: 0
+model_id: Qwen/Qwen2.5-VL-7B-Instruct
+patches: /workspace/filesrv02/honzawa/toxpatho-uni/outputs/0010_20261130_probe_patch_set_all_labels/default/patches.parquet
+n_per_task: {mitosis: 3, single_cell_necrosis: 3, parenchyma: 4}
+image_sizes: [504, 252]          # 主 504（18×18 トークン）、副 252（9×9）
+prompts:
+  mitosis: "Is there a mitotic figure in this image? Answer Yes or No."
+  single_cell_necrosis: "Is there a single cell necrosis (an apoptotic hepatocyte) in this image? Answer Yes or No."
+  neutral: "Describe this image."
+yes_variants: ["Yes", "yes", "YES", " Yes", " yes"]
+no_variants: ["No", "no", "NO", " No", " no"]
+top_k_log: 10
+layers_to_compare: [7, 14, 21, 28]   # 指示文で画像トークンの状態が変わるかを見る層

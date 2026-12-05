@@ -17,6 +17,10 @@ fi
 # =========================================================
 
 PROJECT_ROOT=$(git rev-parse --show-toplevel)
+# 手元（WSL）で作ってクラスタへ rsync する場合は、クラスタ側の場所を渡す:
+#   CLUSTER_PROJECT_ROOT=/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm bash tools/create_exp.sh <name>
+# run_slurm.sh に埋め込むパスと partition の推定にだけ使う。
+RUN_ROOT="${CLUSTER_PROJECT_ROOT:-${PROJECT_ROOT}}"
 
 EXP_ROOT="${PROJECT_ROOT}/experiments"
 OUT_ROOT="${PROJECT_ROOT}/outputs"
@@ -112,6 +116,7 @@ _resolve_partition() {
         /workspace/david01/*) owner="david01" ;;
         /workspace/david02/*) owner="david02" ;;
         /workspace/filesrv01/*) owner="creator" ;;
+        /workspace/filesrv02/*) owner="creator" ;;
         /workspace/grace01/*) owner="grace01" ;;
         /workspace/grace02/*) owner="grace02" ;;
         *)
@@ -153,7 +158,7 @@ TEMPLATE_DEFAULT_TIME=$(
     grep -oP '(?<=--time=)\S+' "${TEMPLATE_DIR}/run_slurm.sh" | head -n1
 )
 
-PARTITION=$(_resolve_partition "${PROJECT_ROOT}" "${TEMPLATE_DEFAULT_TIME}")
+PARTITION=$(_resolve_partition "${RUN_ROOT}" "${TEMPLATE_DEFAULT_TIME}")
 SIGNAL_MARGIN=$(_resolve_signal_margin "${TEMPLATE_DEFAULT_TIME}")
 
 # =========================================================
@@ -163,7 +168,7 @@ SIGNAL_MARGIN=$(_resolve_signal_margin "${TEMPLATE_DEFAULT_TIME}")
 # run_slurm.sh
 sed \
     -e "s|__EXP_NAME__|${DIR_NAME}|g" \
-    -e "s|__PROJECT_ROOT__|${PROJECT_ROOT}|g" \
+    -e "s|__PROJECT_ROOT__|${RUN_ROOT}|g" \
     -e "s|__PARTITION__|${PARTITION}|g" \
     -e "s|__SIGNAL_MARGIN__|${SIGNAL_MARGIN}|g" \
     "${TEMPLATE_DIR}/run_slurm.sh" \

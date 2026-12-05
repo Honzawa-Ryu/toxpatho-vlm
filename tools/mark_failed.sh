@@ -29,6 +29,7 @@ PROJECT_ROOT=$(git rev-parse --show-toplevel)
 
 EXP_ROOT="${PROJECT_ROOT}/experiments"
 OUT_ROOT="${PROJECT_ROOT}/outputs"
+LOG_ROOT="${PROJECT_ROOT}/logs"
 
 # =========================================================
 # Helper: resolve experiment dir from ID or name
@@ -83,6 +84,7 @@ else
 fi
 
 OUT_DIR="${OUT_ROOT}/${EXP_NAME}"
+LOG_DIR="${LOG_ROOT}/${EXP_NAME}"
 
 # =========================================================
 # Validation
@@ -116,6 +118,7 @@ NEW_EXP_NAME="${EXP_NAME}_FAILED_${DATE}_${SAFE_REASON}"
 
 NEW_EXP_DIR="${EXP_ROOT}/${NEW_EXP_NAME}"
 NEW_OUT_DIR="${OUT_ROOT}/${NEW_EXP_NAME}"
+NEW_LOG_DIR="${LOG_ROOT}/${NEW_EXP_NAME}"
 
 # =========================================================
 # Safety check
@@ -127,6 +130,12 @@ if [ -e "${NEW_EXP_DIR}" ]; then
     exit 1
 fi
 
+if [ -e "${NEW_LOG_DIR}" ]; then
+    echo "❌ FAILED log directory already exists:"
+    echo "   logs/${NEW_EXP_NAME}"
+    exit 1
+fi
+
 # =========================================================
 # Rename directories
 # =========================================================
@@ -135,6 +144,22 @@ mv "${EXP_DIR}" "${NEW_EXP_DIR}"
 
 if [ -d "${OUT_DIR}" ]; then
     mv "${OUT_DIR}" "${NEW_OUT_DIR}"
+fi
+
+# =========================================================
+# Rename logs/
+# logs/ を置き去りにすると logs/{旧名} に対応する experiments/{旧名} が
+# 無くなるため、make clean_failed が「孤立ログ」として削除してしまう。
+# =========================================================
+
+if [ -d "${LOG_DIR}" ]; then
+    mv "${LOG_DIR}" "${NEW_LOG_DIR}"
+
+    # logs/{exp}/latest は旧名を含む絶対パスを指しているので張り直す
+    if [ -L "${NEW_LOG_DIR}/latest" ]; then
+        LATEST_TARGET=$(readlink "${NEW_LOG_DIR}/latest")
+        ln -sfn "${NEW_LOG_DIR}/$(basename "${LATEST_TARGET}")" "${NEW_LOG_DIR}/latest"
+    fi
 fi
 
 # =========================================================
