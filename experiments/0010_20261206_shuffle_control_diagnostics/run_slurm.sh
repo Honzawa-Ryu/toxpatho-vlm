@@ -17,7 +17,7 @@
 # 他の実験のジョブに依存させたい場合、有効化してjob_idを埋める
 # （job_idは outputs/{依存先exp}/latest_job_id.txt を参照。投入のたびに
 #  変わりうる値なので、都度手動で書き換えること）:
-#SBATCH --dependency=afterok:28375
+# #SBATCH --dependency=afterok:<job_id>
 
 # Array run にする場合、上の3行の --output/--error/この直後の --array を
 # 以下の2行に置き換える（%j→%A_%a、--array=0-N を追加。Nの決め方は下記参照）:
@@ -49,7 +49,7 @@ export HF_HUB_OFFLINE=1
 # （例: 出力を実行中にリアルタイムで/workspace側から監視したい等）。
 # =====================================================
 
-USE_LOCAL_SSD_INPUT=1
+USE_LOCAL_SSD_INPUT=0
 USE_LOCAL_SSD_OUTPUT=1
 
 # =====================================================
