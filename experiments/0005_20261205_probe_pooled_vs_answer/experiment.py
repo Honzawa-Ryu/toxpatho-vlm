@@ -4,6 +4,7 @@ docs/preregistration.md の 2〜4 節に従う。holdout は読まない。
 内側 CV: 外側の学習側 4 fold の中で 1 fold ずつ検証にし、層 × C の内側 AUROC（同じ WSI の中、学習時の負例の集合）の平均で選ぶ。
 同点（差 tie_eps 未満）は浅い層・小さい C（強い正則化）を選ぶ。選んだ設定で外側の学習側 4 fold 全体で学習し直す。
 """
+import argparse
 import json
 import logging
 import os
@@ -30,12 +31,19 @@ def main() -> None:
 
     import torch
 
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--folds", default="")
+    args = ap.parse_args()
     config = yaml.safe_load(open(Path(__file__).parent / "config.yml"))
-    run_dir = Path(get_run_dir(project_root, __file__, "default", output_root=os.environ.get("OUTPUT_ROOT")))
+    variant_key = "default"
+    if args.folds:
+        config["outer_folds_to_run"] = [int(f) for f in args.folds.split(",")]
+        variant_key = f"folds{''.join(map(str, config['outer_folds_to_run']))}"
+    run_dir = Path(get_run_dir(project_root, __file__, variant_key, output_root=os.environ.get("OUTPUT_ROOT")))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(sys.stdout), logging.FileHandler(run_dir / "experiment.log")])
     log = logging.getLogger()
-    write_run_metadata(run_dir, exp_name=os.environ["EXP_NAME"], variant_key="default")
+    write_run_metadata(run_dir, exp_name=os.environ["EXP_NAME"], variant_key=variant_key)
     rng = np.random.default_rng(config["seed"])
     torch.manual_seed(config["seed"])
 
