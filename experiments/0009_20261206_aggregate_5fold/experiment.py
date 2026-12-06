@@ -17,12 +17,22 @@ def main() -> None:
     from lib.probe import evaluate_sets
     from lib.within_wsi_eval import within_wsi_auroc
 
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", default="", help="0006 の alt_models の名前（空なら Qwen2.5-VL-7B）。0005 は <model>__size504__folds01234 を読む")
+    args = ap.parse_args()
     config = yaml.safe_load(open(Path(__file__).parent / "config.yml"))
-    run_dir = Path(get_run_dir(project_root, __file__, "default", output_root=os.environ.get("OUTPUT_ROOT")))
+    variant_key = "default"
+    qprefix = ""
+    if args.model:
+        config["pooled_dir"] = str(Path(config["pooled_dir"]).parent / f"{args.model}__size504__folds01234")
+        qprefix = f"{args.model}__"
+        variant_key = args.model
+    run_dir = Path(get_run_dir(project_root, __file__, variant_key, output_root=os.environ.get("OUTPUT_ROOT")))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(sys.stdout), logging.FileHandler(run_dir / "experiment.log")])
     log = logging.getLogger()
-    write_run_metadata(run_dir, exp_name=os.environ["EXP_NAME"], variant_key="default")
+    write_run_metadata(run_dir, exp_name=os.environ["EXP_NAME"], variant_key=variant_key)
     rng = np.random.default_rng(config["seed"])
     folds = list(range(config["n_folds"]))
     mp, mn, eps = config["min_pos_per_wsi"], config["min_neg_per_wsi"], config["tie_eps"]
@@ -43,8 +53,8 @@ def main() -> None:
     qc = config["qwen_tok"]
     qdir = project_root / qc["dir"]
     layer_rows, tok_arrays, sel = [], {}, []
-    inner = {(l, g): pd.read_csv(qdir / f"layer{l}__folds{g}" / "inner_cv.csv") for l in qc["layers"] for g in qc["fold_groups"]}
-    preds = {(l, g): pd.read_parquet(qdir / f"layer{l}__folds{g}" / "predictions.parquet") for l in qc["layers"] for g in qc["fold_groups"]}
+    inner = {(l, g): pd.read_csv(qdir / f"{qprefix}layer{l}__folds{g}" / "inner_cv.csv") for l in qc["layers"] for g in qc["fold_groups"]}
+    preds = {(l, g): pd.read_parquet(qdir / f"{qprefix}layer{l}__folds{g}" / "predictions.parquet") for l in qc["layers"] for g in qc["fold_groups"]}
     for task in M["task"].unique():
         for neg in config["neg_modes"]:
             col = f"qwen_tok_{neg}"
@@ -65,7 +75,7 @@ def main() -> None:
                     p = preds[(ll, g)]
                     p = p[(p.task == task) & (p.neg_mode == neg) & (p.fold == k)][["row", "score"]]
                     sel.append(p.assign(task=task, col=col if l == "sel" else f"{col}_L{l}"))
-                ts = np.load(qdir / f"layer{l_star}__folds{g}" / f"token_scores_{task}_{neg}.npy")
+                ts = np.load(qdir / f"{qprefix}layer{l_star}__folds{g}" / f"token_scores_{task}_{neg}.npy")
                 if arr is None:
                     arr = np.full_like(ts, np.nan)
                 te = M.loc[(M.task == task) & (M.fold == k), "row"].to_numpy()

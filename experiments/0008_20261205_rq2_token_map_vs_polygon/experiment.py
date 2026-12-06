@@ -39,7 +39,14 @@ def main() -> None:
     from lib.output_utils import complete_run, get_run_dir, write_run_metadata
 
     config = yaml.safe_load(open(Path(__file__).parent / "config.yml"))
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", default="", help="0009 の変種名（空なら Qwen）。Qwen の代わりにそのモデルの選んだ層のトークンのスコアを使う")
+    args = ap.parse_args()
     variant_key = config.get("variant", "default")
+    if args.model:
+        config["sources"] = {f"{args.model}_sel": f"outputs/0009_20261206_aggregate_5fold/{args.model}/qwen_tok_sel"}
+        variant_key = f"{variant_key}__{args.model}"
     run_dir = Path(get_run_dir(project_root, __file__, variant_key, output_root=os.environ.get("OUTPUT_ROOT")))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(sys.stdout), logging.FileHandler(run_dir / "experiment.log")])
