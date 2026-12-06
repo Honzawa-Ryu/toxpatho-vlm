@@ -1,0 +1,26 @@
+# 0010 入れ替えの対照が高い理由を調べる（0005 の fold 0 で、核分裂像の probe_a 0.832 に対し、WSI 内でラベルを入れ替えた対照が 0.798）。
+# Codex の提案（2026-12-06）に沿う。学習の手順・評価は 0005 と同じ。層と C は 0005（5 fold）で fold ごとに選ばれたものを使い、選び直さない。
+# 方式（すべて最後の入力トークン＝probe_a の特徴、学習の負例は plain）:
+#   real          : 実のラベル（0005 の probe_a の再現）
+#   perm          : 学習側のラベルを WSI の中で入れ替え、n_perm 回くり返す（分布を出す）
+#   center_real   : 特徴から WSI ごとの平均（その WSI の 0010 の全パッチ）を引いてから学習・予測。実のラベル
+#   center_perm   : 同じく中心化して、入れ替えたラベル（n_perm 回）
+#   wsi_bal_real  : 学習の重みを、WSI ごとに正例・負例の重みの合計がそろうようにする。実のラベル
+# 読み方: 入れ替えの対照が WSI の平均的な特徴（WSI ごとの正例率との相関）で高いなら、center_perm は 0.5 近くに落ちる。
+#   center_real が real と同程度なら、実のラベルのプローブは WSI 内の差を拾っている。
+seed: 0
+n_perm: 20
+extract_dir: outputs/0004_20261205_extract_pooled_qwen25vl7b/size504
+chosen_from: outputs/0005_20261205_probe_pooled_vs_answer/folds01234/results.json
+patch_table: /workspace/filesrv02/honzawa/01-toxpatho/toxpatho-min-annotation/outputs/0002_20261121_build_dev_patch_table/default/dev_patch_table.parquet
+folds:
+  default: /workspace/filesrv02/honzawa/toxpatho-uni/outputs/0002_20261129_mitosis_inventory_folds/default/compounds.csv
+  single_cell_necrosis: /workspace/filesrv02/honzawa/toxpatho-uni/outputs/0007_20261130_scn_patches_and_cache/default/compound_folds.csv
+targets:
+  mitosis: ["Mitosis"]
+  single_cell_necrosis: ["Necrosis (single cell)", "Single cell necrosis/apoptosis"]
+other_tasks: [mitosis, single_cell_necrosis, inflammatory_infiltrate, necrosis_area, dark_hepatocytes, portal_tract, central_vein]
+n_folds: 5
+compound_cap: 150
+min_pos_per_wsi: 1
+min_neg_per_wsi: 10
