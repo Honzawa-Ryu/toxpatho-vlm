@@ -81,7 +81,7 @@ def cv_token_head(T: torch.Tensor, y: np.ndarray, usable: np.ndarray, fold: np.n
         inner_rows += [{"fold": k, "lr": a, "tau": b_, "step": c, "inner_auroc": m} for (a, b_, c), m in means.items()]
         top = max(means.values())
         lr, tau, step = sorted(key for key, m in means.items() if m >= top - tie_eps)[0]
-        chosen[k] = {"lr": lr, "tau": tau, "step": step, "inner_auroc": top, "at_edge_lr": lr in (hc["lr_grid"][0], hc["lr_grid"][-1])}
+        chosen[k] = {"lr": lr, "tau": tau, "step": step, "inner_auroc": top, "at_edge_lr": lr in (hc["lr_grid"][0], hc["lr_grid"][-1]), "at_edge_step": step == hc["steps"]}
         tr = np.where(usable & (fold != k))[0]
         te = np.where(fold == k)[0]
         w = compound_capped_weights(comp[tr], y[tr], cap)

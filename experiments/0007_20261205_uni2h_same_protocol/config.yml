@@ -18,11 +18,11 @@ other_tasks: [mitosis, single_cell_necrosis, inflammatory_infiltrate, necrosis_a
 neg_modes: [plain, hard]
 n_folds: 5
 outer_folds_to_run: [0]
-C_grid: [0.0001, 0.001, 0.01, 0.1, 1.0, 10.0, 100.0]
+C_grid: [0.000001, 0.00001, 0.0001, 0.001, 0.01, 0.1, 1.0, 10.0, 100.0]   # 2026-12-06: fold 0 で下端 1e-4 が選ばれたので広げた
 head:
   lr_grid: [0.01, 0.03, 0.1, 0.3, 1.0]
   temperature_grid: [5.0, 20.0]
-  steps: 200
+  steps: 600                          # 2026-12-06: fold 0 で 200（上端）が多く選ばれ内側 AUROC がまだ上がっていたので、事前登録 4 節に従い広げた
   eval_every: 50
 compound_cap: 150
 tie_eps: 0.001
