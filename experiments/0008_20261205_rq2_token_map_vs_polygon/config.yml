@@ -15,12 +15,14 @@ folds:
 targets:
   mitosis: ["Mitosis"]
   single_cell_necrosis: ["Necrosis (single cell)", "Single cell necrosis/apoptosis"]
-# 名前 → token_scores_<task>_<neg>.npy のあるディレクトリ（PROJECT_ROOT からの相対）
+# 出力の変種名。default は fold 0 の通し（2026-12-06、ヘッドは 200 ステップ、sources は qwen_L14: 0006 layer14__folds0、uni2h: 0007 folds0）。
+variant: 5fold
+# 名前 → token_scores_<task>_<neg>.npy のあるディレクトリ（PROJECT_ROOT からの相対）。0009 が 5 fold ぶんつなげたもの（Qwen は fold ごとに内側 CV で選んだ層）
 sources:
-  qwen_L14: outputs/0006_20261205_token_head_qwen25vl7b/layer14__folds0
-  uni2h: outputs/0007_20261205_uni2h_same_protocol/folds0
-neg_modes: [plain]
-outer_folds_to_run: [0]
+  qwen_sel: outputs/0009_20261206_aggregate_5fold/default/qwen_tok_sel
+  uni2h: outputs/0009_20261206_aggregate_5fold/default/uni_tok
+neg_modes: [plain, hard]
+outer_folds_to_run: [0, 1, 2, 3, 4]
 hit_px: 20                 # 10 µm（20 倍で約 0.49 µm/px）
 background_gray: 220       # 画素の明るさ（RGB の平均）がこれを超えたら背景の画素
 background_frac: 0.5       # 背景の画素がこの割合を超えるトークンは組織から除く

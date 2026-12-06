@@ -39,11 +39,12 @@ def main() -> None:
     from lib.output_utils import complete_run, get_run_dir, write_run_metadata
 
     config = yaml.safe_load(open(Path(__file__).parent / "config.yml"))
-    run_dir = Path(get_run_dir(project_root, __file__, "default", output_root=os.environ.get("OUTPUT_ROOT")))
+    variant_key = config.get("variant", "default")
+    run_dir = Path(get_run_dir(project_root, __file__, variant_key, output_root=os.environ.get("OUTPUT_ROOT")))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(sys.stdout), logging.FileHandler(run_dir / "experiment.log")])
     log = logging.getLogger()
-    write_run_metadata(run_dir, exp_name=os.environ["EXP_NAME"], variant_key="default")
+    write_run_metadata(run_dir, exp_name=os.environ["EXP_NAME"], variant_key=variant_key)
     rng = np.random.default_rng(config["seed"])
 
     K = pd.read_parquet(config["patches"])
