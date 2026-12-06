@@ -14,7 +14,7 @@ pooled_dir: outputs/0005_20261205_probe_pooled_vs_answer/folds01234
 qwen_tok:
   dir: outputs/0006_20261205_token_head_qwen25vl7b
   layers: [0, 7, 14, 21, 28]
-  fold_groups: ["01", "23", "4"]    # 変種名 layer{L}__folds{G}
+  fold_groups: ["0", "1", "2", "3", "4"]    # 変種名 layer{L}__folds{G}（1 ジョブ 1 fold）
 uni:
   dir: outputs/0007_20261205_uni2h_same_protocol
   fold_groups: ["012", "34"]        # 変種名 folds{G}

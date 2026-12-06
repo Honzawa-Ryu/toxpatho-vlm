@@ -15,7 +15,7 @@ folds:
 targets:
   mitosis: ["Mitosis"]
   single_cell_necrosis: ["Necrosis (single cell)", "Single cell necrosis/apoptosis"]
-# 出力の変種名。default は fold 0 の通し（2026-12-06、ヘッドは 200 ステップ、sources は qwen_L14: 0006 layer14__folds0、uni2h: 0007 folds0）。
+# 出力の変種名。default は fold 0 の通し（2026-12-06、ヘッドは 200 ステップ、sources は qwen_L14: 0006 layer14__folds0_steps200、uni2h: 0007 folds0_steps200。どちらも後で名前を変えた）。
 variant: 5fold
 # 名前 → token_scores_<task>_<neg>.npy のあるディレクトリ（PROJECT_ROOT からの相対）。0009 が 5 fold ぶんつなげたもの（Qwen は fold ごとに内側 CV で選んだ層）
 sources:
