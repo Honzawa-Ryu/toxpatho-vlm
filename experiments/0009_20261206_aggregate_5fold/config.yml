@@ -1,0 +1,31 @@
+# 0009 5 fold の集計。学習はしない（GPU も使わない）。holdout は読まない。docs/preregistration.md 4 節。
+# - 0006 の層の選択: 外側 fold ごとに、各層の内側 CV の最良の平均 AUROC が最大の層（差 tie_eps 未満は浅い層）。選んだ層の test のスコアを使う。
+# - 0005（まとめた表現のプローブ・回答スコア・入れ替えの対照）、0006（Qwen の画像トークンのヘッド）、0007（UNI2-h）の test のスコアを行で突き合わせ、
+#   同じ評価（N1/N2/N3、WSI 内 AUROC → 化合物平均 → fold 平均）と、化合物単位の対応ブートストラップを出す。
+# - 選んだ層のトークンのスコアを 5 fold ぶんつなげて保存する（0008 の 5 fold 版の入力）。
+seed: 0
+n_folds: 5
+tie_eps: 0.001
+min_pos_per_wsi: 1
+min_neg_per_wsi: 10
+n_boot: 2000
+rq1_margin: 0.05
+pooled_dir: outputs/0005_20261205_probe_pooled_vs_answer/folds01234
+qwen_tok:
+  dir: outputs/0006_20261205_token_head_qwen25vl7b
+  layers: [0, 7, 14, 21, 28]
+  fold_groups: ["01", "23", "4"]    # 変種名 layer{L}__folds{G}
+uni:
+  dir: outputs/0007_20261205_uni2h_same_protocol
+  fold_groups: ["012", "34"]        # 変種名 folds{G}
+neg_modes: [plain, hard]
+# 化合物単位の対応ブートストラップを出す組（A − B）。どの負例（N1/N2/N3）でも出す。
+pairs:
+  - [probe_a, answer]               # RQ1（主: 単細胞壊死の N1）
+  - [probe_a, control_shuffle]
+  - [qwen_tok_plain, answer]
+  - [qwen_tok_plain, probe_a]
+  - [qwen_tok_plain, probe_imgmax]
+  - [uni_tok_plain, qwen_tok_plain]
+  - [uni_cls_plain, probe_imgmean]
+  - [uni_tok_plain, uni_cls_plain]
