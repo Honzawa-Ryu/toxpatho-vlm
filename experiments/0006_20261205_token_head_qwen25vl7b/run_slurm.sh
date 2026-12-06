@@ -69,7 +69,7 @@ PYTHON_PATH="${PROJECT_ROOT}/experiments/${EXP_NAME}/experiment.py"
 
 RUN_MODE="single"
 # 層と外側 fold は投入時に変える: sbatch --export=ALL,LAYER=14,FOLDS=0,1 run_slurm.sh（FOLDS が空なら config の値）
-RUN_COMMAND="python ${PYTHON_PATH} --layer ${LAYER:-14} --folds=${FOLDS:-}"
+RUN_COMMAND="python ${PYTHON_PATH} --layer ${LAYER:-14} --folds=${FOLDS:-} --model=${MODEL:-} --size=${SIZE:-0}"
 
 # =====================================================
 # Array run にしたい場合

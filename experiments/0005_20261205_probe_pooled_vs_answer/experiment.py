@@ -33,12 +33,16 @@ def main() -> None:
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--folds", default="")
+    ap.add_argument("--extract-variant", default="", help="0004 の変種名（空なら config の extract_dir、size504）")
     args = ap.parse_args()
     config = yaml.safe_load(open(Path(__file__).parent / "config.yml"))
     variant_key = "default"
     if args.folds:
         config["outer_folds_to_run"] = [int(f) for f in args.folds.split(",")]
         variant_key = f"folds{''.join(map(str, config['outer_folds_to_run']))}"
+    if args.extract_variant:
+        config["extract_dir"] = str(Path(config["extract_dir"]).parent / args.extract_variant)
+        variant_key = f"{args.extract_variant}__{variant_key}"
     run_dir = Path(get_run_dir(project_root, __file__, variant_key, output_root=os.environ.get("OUTPUT_ROOT")))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(sys.stdout), logging.FileHandler(run_dir / "experiment.log")])

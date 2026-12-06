@@ -5,6 +5,7 @@ plan.md v0.4 の 7 章を、週 1 の結果（0001〜0003）で具体化して�
 ## 1. モデルと入力
 
 - モデル: `Qwen/Qwen2.5-VL-7B-Instruct`、revision `cc594898137f460bfe9f0759e9844b3ce807cfb5`、bf16、attention は sdpa。
+  - 比較の 2 番目（2026-12-07 追加）: `WenchuanZhang/Patho-R1-7B`、revision `7a69eb299bde72a4c3b8ec26fe0b17515346ef73`（Qwen2.5-VL と同じ構造・チャットテンプレート）。指示文・候補トークン・評価・探索範囲は Qwen と同じものを使う。
 - 入力: 0010 のパッチ集合（dev 9,710 枚）の 256 px（0002 の `patches_256_uint8.npy`。0010 の 224 px 画像と全数照合済み、最大差 2 階調）。
 - 画像の大きさ: **主 504 px**（PIL の bicubic で拡大、18×18 = 324 トークン、1 トークン ≒ 元画像の 14.2 px）。副 252 px（9×9）、224 px（8×8）。
 - メッセージ: user の 1 ターンで、画像 → 指示文の順。`apply_chat_template(add_generation_prompt=True)` の既定のシステムプロンプトを使う。

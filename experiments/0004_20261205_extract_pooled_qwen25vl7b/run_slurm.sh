@@ -69,7 +69,7 @@ PYTHON_PATH="${PROJECT_ROOT}/experiments/${EXP_NAME}/experiment.py"
 
 RUN_MODE="single"
 # 画像の大きさは投入時に変えられる: sbatch --export=ALL,SIZE=252 run_slurm.sh（既定は主の 504）
-RUN_COMMAND="python ${PYTHON_PATH} --size ${SIZE:-504}"
+RUN_COMMAND="python ${PYTHON_PATH} --size ${SIZE:-504} --model=${MODEL:-}"
 
 # =====================================================
 # Array run にしたい場合

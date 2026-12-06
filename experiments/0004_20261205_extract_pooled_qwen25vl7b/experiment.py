@@ -23,10 +23,13 @@ def main() -> None:
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--size", type=int, required=True)
+    ap.add_argument("--model", default="", help="config の alt_models の名前（空なら主の Qwen2.5-VL-7B）")
     args = ap.parse_args()
 
     config = yaml.safe_load(open(Path(__file__).parent / "config.yml"))
-    variant_key = f"size{args.size}"
+    if args.model:
+        config.update(config["alt_models"][args.model])
+    variant_key = f"{args.model}__size{args.size}" if args.model else f"size{args.size}"
     run_dir = Path(get_run_dir(project_root, __file__, variant_key, output_root=os.environ.get("OUTPUT_ROOT")))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(sys.stdout), logging.FileHandler(run_dir / "experiment.log")])

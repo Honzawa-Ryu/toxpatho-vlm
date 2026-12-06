@@ -68,7 +68,7 @@ PYTHON_PATH="${PROJECT_ROOT}/experiments/${EXP_NAME}/experiment.py"
 # =====================================================
 
 RUN_MODE="single"
-RUN_COMMAND="python ${PYTHON_PATH} --folds=${FOLDS:-}"
+RUN_COMMAND="python ${PYTHON_PATH} --folds=${FOLDS:-} --extract-variant=${XV:-}"
 
 # =====================================================
 # Array run にしたい場合

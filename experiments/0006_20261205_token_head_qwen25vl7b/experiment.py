@@ -32,11 +32,20 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--layer", type=int, required=True)
     ap.add_argument("--folds", default="", help="外側 fold をカンマ区切りで（空なら config の outer_folds_to_run）")
+    ap.add_argument("--model", default="", help="config の alt_models の名前（空なら主の Qwen2.5-VL-7B）")
+    ap.add_argument("--size", type=int, default=0, help="画像の大きさ（0 なら config の size）")
     args = ap.parse_args()
     config = yaml.safe_load(open(Path(__file__).parent / "config.yml"))
     if args.folds:
         config["outer_folds_to_run"] = [int(f) for f in args.folds.split(",")]
-    variant_key = f"layer{args.layer}__folds{''.join(map(str, config['outer_folds_to_run']))}"
+    prefix = ""
+    if args.model:
+        config.update(config["alt_models"][args.model])
+        prefix += f"{args.model}__"
+    if args.size and args.size != config["size"]:
+        config["size"] = args.size
+        prefix += f"size{args.size}__"
+    variant_key = f"{prefix}layer{args.layer}__folds{''.join(map(str, config['outer_folds_to_run']))}"
     run_dir = Path(get_run_dir(project_root, __file__, variant_key, output_root=os.environ.get("OUTPUT_ROOT")))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(sys.stdout), logging.FileHandler(run_dir / "experiment.log")])
