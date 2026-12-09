@@ -26,6 +26,7 @@ def main() -> None:
     qprefix = ""
     if args.model:
         config["pooled_dir"] = str(Path(config["pooled_dir"]).parent / f"{args.model}__size504__folds01234")
+        config["extract_dir"] = str(Path(config["extract_dir"]).parent / f"{args.model}__size504")
         qprefix = f"{args.model}__"
         config["qwen_tok"]["layers"] = config["qwen_tok"].get("model_layers", {}).get(args.model, config["qwen_tok"]["layers"])
         config["qwen_tok"]["fold_groups"] = config["qwen_tok"].get("model_fold_groups", {}).get(args.model, config["qwen_tok"]["fold_groups"])
@@ -131,16 +132,19 @@ def main() -> None:
     W.to_csv(run_dir / "per_wsi.csv", index=False)
 
     # --- 化合物単位の対応ブートストラップ（化合物は 1 つの fold にだけ属する。5 fold の化合物をまとめて引き直す） ---
-    C = W.groupby(["task", "neg", "method", "compound"])["auroc"].mean().unstack("method")
-    boot = []
-    for (task, neg), c in C.groupby(level=["task", "neg"]):
-        for a, b in config["pairs"]:
-            diff = (c[a] - c[b]).dropna().to_numpy()
-            bs = np.array([rng.choice(diff, len(diff), replace=True).mean() for _ in range(config["n_boot"])])
-            boot.append({"task": task, "neg": neg, "a": a, "b": b, "n_compounds": len(diff), "diff": float(diff.mean()),
-                         "ci_lo": float(np.percentile(bs, 2.5)), "ci_hi": float(np.percentile(bs, 97.5)),
-                         "p_le_margin": float((bs <= config["rq1_margin"]).mean())})
-    B = pd.DataFrame(boot)
+    def paired_boot(W, pairs):
+        C = W.groupby(["task", "neg", "method", "compound"])["auroc"].mean().unstack("method")
+        boot = []
+        for (task, neg), c in C.groupby(level=["task", "neg"]):
+            for a, b in pairs:
+                diff = (c[a] - c[b]).dropna().to_numpy()
+                bs = np.array([rng.choice(diff, len(diff), replace=True).mean() for _ in range(config["n_boot"])])
+                boot.append({"task": task, "neg": neg, "a": a, "b": b, "n_compounds": len(diff), "diff": float(diff.mean()),
+                             "ci_lo": float(np.percentile(bs, 2.5)), "ci_hi": float(np.percentile(bs, 97.5)),
+                             "p_le_margin": float((bs <= config["rq1_margin"]).mean())})
+        return pd.DataFrame(boot)
+
+    B = paired_boot(W, config["pairs"])
 
     # --- RQ1 の判定（主: 単細胞壊死 N1 の probe_a − answer。副は Holm 法、片側「差 ≤ 0.05」のブートストラップ p） ---
     margin = config["rq1_margin"]
@@ -163,10 +167,32 @@ def main() -> None:
     B.to_csv(run_dir / "bootstrap.csv", index=False)
     R1.to_csv(run_dir / "rq1.csv", index=False)
 
+    # --- 感度の確認（2026-12-09、事前登録 1 節。判定規則は置かない探索的な報告）:
+    #     その所見の指示文で、答えの位置の Yes と No の確率の合計が sensitivity_mass_min 以上のパッチだけで、回答スコアとプローブ (a) を比べ直す。
+    #     本番の判定（rq1.csv）には使わない。ブートストラップは本番の後に行うので、本番の乱数の列は変わらない。
+    A4 = pd.read_parquet(project_root / config["extract_dir"] / "answer_scores.parquet")
+    mass = A4.set_index(["prompt", "row"])["yes_no_mass"]
+    M["yes_no_mass"] = mass.reindex(pd.MultiIndex.from_arrays([M["task"], M["row"]])).to_numpy()
+    assert M["yes_no_mass"].notna().all()
+    keep = M["yes_no_mass"] >= config["sensitivity_mass_min"]
+    sens_n = M.assign(keep=keep).groupby(["task", "y"])["keep"].agg(["size", "sum"]).reset_index().rename(columns={"size": "n", "sum": "n_kept"})
+    S2, W2 = [], []
+    for task, P in M[keep].groupby("task"):
+        for m in ("answer", "probe_a"):
+            summ, rows = evaluate_sets(P, m, folds, within_wsi_auroc, mp, mn)
+            S2 += [{"task": task, "method": m, "neg": n, **v} for n, v in summ.items()]
+            W2 += [{"task": task, "method": m, **r} for r in rows]
+    B2 = paired_boot(pd.DataFrame(W2), [["probe_a", "answer"]])
+    pd.DataFrame(S2).to_csv(run_dir / "sensitivity_mass_summary.csv", index=False)
+    B2.to_csv(run_dir / "sensitivity_mass_bootstrap.csv", index=False)
+    sens_n.to_csv(run_dir / "sensitivity_mass_counts.csv", index=False)
+
     curve = summary[summary.method.str.contains("_L") & (summary.neg == "N1")][["task", "method", "within_wsi", "pooled"]]
     curve.to_csv(run_dir / "layer_curve.csv", index=False)
     piv = summary[(summary.neg == "N1") & ~summary.method.str.contains("_L")].pivot(index="method", columns="task", values="within_wsi")
     res = {"N1_within_wsi": piv.round(4).to_dict(), "rq1": R1.to_dict("records"),
+           "sensitivity_mass": {"min_mass": config["sensitivity_mass_min"], "counts": sens_n.to_dict("records"),
+                                "probe_a_minus_answer": B2.to_dict("records")},
            "layer_choice": pd.DataFrame(layer_rows)[["task", "neg_mode", "fold", "layer"]].to_dict("records")}
     (run_dir / "results.json").write_text(json.dumps(res, indent=2, ensure_ascii=False, default=float))
     log.info("\n" + piv.round(3).to_string())

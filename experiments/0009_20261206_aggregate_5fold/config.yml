@@ -10,8 +10,10 @@ min_pos_per_wsi: 1
 min_neg_per_wsi: 10
 n_boot: 2000
 rq1_margin: 0.05
+sensitivity_mass_min: 0.9          # 感度の確認（事前登録 1 節、2026-12-09）。0012 の基準と同じ値
 holm_alpha_one_sided: 0.025         # 副の検定の Holm 調整後の片側 p の閾値（主の 95% 両側区間と同じ水準）
 pooled_dir: outputs/0005_20261205_probe_pooled_vs_answer/folds01234
+extract_dir: outputs/0004_20261205_extract_pooled_qwen25vl7b/size504   # 感度の確認で Yes と No の確率の合計を読む（--model のときは <model>__size504）
 qwen_tok:
   dir: outputs/0006_20261205_token_head_qwen25vl7b
   layers: [0, 7, 14, 21, 28]
