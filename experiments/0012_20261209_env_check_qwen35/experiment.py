@@ -21,11 +21,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, help="0004 の alt_models の名前（qwen35_9b / qwen35_27b）")
     ap.add_argument("--structure", action="store_true", help="指示文による画像トークンの不変性と、トークンの並び（行優先）だけを確かめる")
+    ap.add_argument("--diagnose", action="store_true",
+                    help="答えの位置の上位トークン（Yes/No の確率の合計が低い理由）と、patch_embed の出力での並びを確かめる")
     args = ap.parse_args()
     config = yaml.safe_load(open(Path(__file__).parent / "config.yml"))
     c4 = yaml.safe_load(open(project_root / config["models_from"]))
     m = c4["alt_models"][args.model]
-    variant_key = f"{args.model}__{platform.machine()}" + ("__structure" if args.structure else "")
+    variant_key = f"{args.model}__{platform.machine()}" + ("__structure" if args.structure else "") + ("__diagnose" if args.diagnose else "")
     run_dir = Path(get_run_dir(project_root, __file__, variant_key, output_root=os.environ.get("OUTPUT_ROOT")))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(sys.stdout), logging.FileHandler(run_dir / "experiment.log")])
@@ -72,6 +74,10 @@ def main() -> None:
 
     prompts = c4["prompts"]
     ck = m.get("chat_kwargs", {})
+    if args.diagnose:
+        diagnose(model, processor, chat, prompts, ck, config, project_root, run_dir, res, log, answer)
+        complete_run(run_dir)
+        return
     if args.structure:
         structure_checks(model, processor, chat, prompts, ck, config, project_root, run_dir, res, log)
         complete_run(run_dir)
@@ -175,6 +181,65 @@ def structure_checks(model, processor, chat, prompts, ck, config, project_root, 
                 "prompt_consistency_max_abs_diff_by_layer": C.groupby("layer")["max_abs_diff"].max().to_dict(),
                 "prompt_consistency_min_cos_by_layer": C.groupby("layer")["min_cos"].min().to_dict(),
                 "order_checks": order, "order_all_match": all(o["match"] for o in order)})
+    (run_dir / "results.json").write_text(json.dumps(res, indent=2, ensure_ascii=False, default=float))
+    log.info(json.dumps(res, ensure_ascii=False, default=float))
+
+
+def diagnose(model, processor, chat, prompts, ck, config, project_root, run_dir, res, log, answer):
+    """(1) 思考モードを切ったときの答えの位置の上位トークン。Yes/No 以外にどこへ確率が乗っているか。
+    (2) トークンの並び: 視覚エンコーダは全ブロックが画像全体への attention なので、層 0 で最も変わるトークンは正方形の位置を指さないことがある。
+        局所的な patch_embed（16 px の畳み込み）の出力で、2×2 をまとめる単位（連続する 4 行）ごとに変化を足し、行優先の位置と比べる。
+        あわせて層 0 での、正方形の位置のトークンの変化の順位を記録する。"""
+    import torch
+    from PIL import Image
+
+    imgs = np.load(project_root / config["images_256"], mmap_mode="r")
+    size, k = config["size"], config["diagnose_top_k"]
+    tok = processor.tokenizer
+    rows = []
+    for b0, i in enumerate(np.linspace(0, len(imgs) - 1, config["n_patches"]).round().astype(int)):
+        img = Image.fromarray(imgs[i]).resize((size, size), Image.BICUBIC)
+        for p in ("mitosis", "single_cell_necrosis"):
+            inp = processor(text=[chat(prompts[p], **ck)], images=[img], return_tensors="pt").to("cuda")
+            with torch.inference_mode():
+                logits = model(**inp).logits[:, -1]
+            _, mass = answer(logits)
+            top = torch.topk(torch.softmax(logits.float(), -1)[0], k)
+            for r, (v, j) in enumerate(zip(top.values.tolist(), top.indices.tolist())):
+                rows.append({"row": int(i), "prompt": p, "yes_no_mass": float(mass[0]), "rank": r, "token_id": j, "token": tok.decode([j]), "prob": v})
+    T = pd.DataFrame(rows)
+    T.to_csv(run_dir / "top_tokens.csv", index=False)
+    agg = (T.groupby(["prompt", "token"])["prob"].sum() / config["n_patches"]).rename("mean_prob").reset_index()
+    res["top_tokens_mean_prob"] = {p: d.sort_values("mean_prob", ascending=False).head(k).set_index("token")["mean_prob"].round(4).to_dict()
+                                   for p, d in agg.groupby("prompt")}
+
+    captured = {}
+    h = model.model.visual.patch_embed.register_forward_hook(lambda m, a, o: captured.__setitem__("pe", o.detach().float()))
+    base = Image.fromarray(imgs[0]).resize((size, size), Image.BICUBIC)
+
+    def run(img):
+        inp = processor(text=[chat(prompts["neutral"], **ck)], images=[img], return_tensors="pt").to("cuda")
+        with torch.inference_mode():
+            out = model(**inp, output_hidden_states=True)
+        pos = (inp["input_ids"][0] == model.config.image_token_id).nonzero()[:, 0]
+        return captured["pe"], out.hidden_states[0][0, pos].float(), inp["image_grid_thw"][0].tolist()
+
+    pe0, h0, thw = run(base)
+    g = int(thw[1]) // 2
+    edges = np.round(np.linspace(0, size, g + 1)).astype(int)
+    order = []
+    for r, c in [(0, 0), (0, g - 1), (g - 1, 0), (g // 2, g // 3), (g - 1, g - 1), (3, 11), (12, 4)]:
+        arr = np.asarray(base).copy()
+        arr[edges[r]:edges[r + 1], edges[c]:edges[c + 1]] = 0
+        pe1, h1, _ = run(Image.fromarray(arr))
+        dpe = (pe1 - pe0).norm(dim=-1).reshape(-1, 4).sum(-1)
+        dl0 = (h1 - h0).norm(dim=-1)
+        kpe, want = int(dpe.argmax()), r * g + c
+        order.append({"square_rc": [r, c], "patch_embed_argmax_rc": [kpe // g, kpe % g], "patch_embed_match": kpe == want,
+                      "layer0_argmax_rc": [int(dl0.argmax()) // g, int(dl0.argmax()) % g],
+                      "layer0_rank_of_square": int((dl0 > dl0[want]).sum()), "layer0_ratio_square_to_max": float(dl0[want] / dl0.max())})
+    h.remove()
+    res.update({"grid": g, "order_checks_diagnose": order, "patch_embed_order_all_match": all(o["patch_embed_match"] for o in order)})
     (run_dir / "results.json").write_text(json.dumps(res, indent=2, ensure_ascii=False, default=float))
     log.info(json.dumps(res, ensure_ascii=False, default=float))
 
