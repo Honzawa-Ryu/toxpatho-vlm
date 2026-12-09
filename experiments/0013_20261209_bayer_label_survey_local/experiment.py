@@ -102,6 +102,11 @@ def main() -> None:
     if args.limit:
         items = items.sample(args.limit, random_state=config["seed"])
 
+    if m.get("hub_kernels"):
+        # run_slurm.sh は全モデルで USE_HUB_KERNELS=NO。config で許したモデル（Qwen4 の FP8）だけ HF Hub のカーネルを使う（本人の許可、2026-12-09）。
+        # transformers を読む前に設定する（Neon のレビューの条件）
+        os.environ["USE_HUB_KERNELS"] = "YES"
+
     import torch
     import transformers
     from huggingface_hub import snapshot_download
@@ -144,9 +149,6 @@ def main() -> None:
         complete_run(run_dir)
         return
     trc = bool(args.remote_code)
-    if m.get("hub_kernels"):
-        # run_slurm.sh は全モデルで USE_HUB_KERNELS=NO。config で許したモデル（Qwen4 の FP8）だけ、ここで HF Hub のカーネルを使う（本人の許可、2026-12-09）
-        os.environ["USE_HUB_KERNELS"] = "YES"
     res["use_hub_kernels"] = os.environ.get("USE_HUB_KERNELS", "")
     processor = (AutoProcessor.from_pretrained(model_dir, trust_remote_code=True) if args.remote_code
                  else builtin_processor(model_dir, m["builtin_processor"]) if "builtin_processor" in m

@@ -1,0 +1,16 @@
+リポジトリ /home/benze/workspace/toxpatho-vlm（ブランチ mllm）の新しい実験 0013 のレビューを依頼します。日本語で答えてください。方針（計画）と、本番のジョブを出す前のコードの両方の承認をお願いします。要約でなく原文を読んで確かめてください。
+
+対象:
+- 計画: /home/benze/workspace/toxpatho-vlm/experiments/0013_20261209_bayer_label_survey_local/README.md
+- コードと設定: 同じディレクトリの config.yml・experiment.py・analyze.py・run_slurm.sh。差分は git diff 2b4b88a..HEAD（env/tf5/pyproject.toml・uv.lock に tiktoken・xgrammar を足した）。
+- 比べる相手の原本（別リポジトリ、読むだけ）: /home/benze/workspace/patch-prototype-making/experiments/0045_20261128_mllm_bayer_label_survey/（run_survey.py・analyze.py・config.yml・report.yaml）と /home/benze/workspace/patch-prototype-making/data/mllm_bayer/（items.csv・runs/*__main.jsonl・summary.csv）。
+- 写したデータ: /home/benze/workspace/toxpatho-vlm/data/bayer_label_survey/（items.csv と 272 枚）。
+- 手元の集計の確認: /home/benze/workspace/toxpatho-vlm/outputs/0013_20261209_bayer_label_survey_local/analysis/summary.csv（閉じたモデルの回答だけで analyze.py を回したもの。0045 の summary.csv とマクロ再現率・主要一致率が一致、区間の差 ≤0.005）。
+
+経緯: 本人の希望で、patch-prototype-making 0045（閉じたモデル 12 設定の Bayer ラベル当て）と同じ問題を、ローカルの MLLM 17 個で解かせて同じ表に並べる。探索的な比較で、判定規則は置かない。本流（RQ1・RQ2）の判定には使わない。
+動作確認（12 枚、判断には使わない）: Qwen3-VL-8B・InternVL3.5-8B・Gemma 4 26B-A4B・Qwen4 FP8 は通った。Mistral-Small-3.2-24B は公式の配布に HF の処理器の設定が無く外した。Qwen4 は本人の依頼で、独自コードの処理器と組み込みの部品を比べ、272 枚の入力と 12 枚の生成文が一致した。Qwen4 の FP8 は HF Hub のカーネルが要り、本人が許可した（このモデルだけ）。ほかは USE_HUB_KERNELS=NO。
+
+予定している投入: 1 モデル 1 ジョブで全 272 枚。8B 級（qwen25vl_7b・patho_r1_7b・qwen35_9b・qwen3vl_8b・internvl35_8b・lingshu_7b）は large-creator・--mem 64g、ほか（qwen35_27b・qwen3vl_32b・qwen25vl_32b・qwen35_35b_a3b・qwen4_35b_a3b_fp8・gemma4_31b・gemma4_26b_a4b・internvl35_38b・lingshu_32b・medgemma_27b・medgemma2_26b_a4b）は x-large-grace・--mem 110g・--time 08:00:00。初回の取得は HF_HUB_OFFLINE=0。回し終えたモデルの重みは結果を確かめてから消す（本流の 4 モデルは残す）。その後 runs.jsonl を手元に写し analyze.py で集計する。
+
+少なくとも次を確かめてください: 計画にない簡略化（枚数・モデル・設定を断りなく減らしていないか）、隠れた代替処理（例外の握りつぶし、失敗時のダミー値や別のモデル・設定への黙った切り替え）、データの漏れ（この実験は学習しないが、0045 の参照ラベルや化合物がモデルの入力に入っていないか）、結果を見た後の指標・判定の変更、ハードコードした数値や外した確認、計画・設定・コードの食い違い、0045 との比べ方の公平さ（指示文・画像・集計の同一性、思考の有無などの違いが書かれているか）、外部の実行コード（独自コード・Hub のカーネル）の扱い。
+計画とコードのそれぞれについて「承認」「条件付き承認」「却下」で答えてください。

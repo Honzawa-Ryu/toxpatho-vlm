@@ -28,7 +28,7 @@ def load() -> pd.DataFrame:
     # 化合物が空の WSI（2380、4 枚）は、その WSI を 1 つのクラスターとして引き直す（0045 の集計では区間の計算から落ちていた。点推定は同じ）
     items["compound"] = items["compound"].fillna("slide_" + items["slide_id"])
     files = sorted((ROOT / cfg["closed_runs"]).glob("*__main.jsonl")) + sorted((ROOT / "outputs" / HERE.name).glob("*/runs.jsonl"))
-    files = [f for f in files if "__smoke" not in f.parent.name]
+    files = [f for f in files if "__smoke" not in f.parent.name and "__remote" not in f.parent.name and "__compare" not in f.parent.name]
     recs = []
     for f in files:
         for line in f.read_text().splitlines():
