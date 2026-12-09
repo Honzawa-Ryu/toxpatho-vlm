@@ -1,0 +1,10 @@
+リポジトリ /home/benze/workspace/toxpatho-vlm（ブランチ mllm）の再レビューを依頼します。日本語で答えてください。
+前回あなた（Neon）が出した条件付き承認 /home/benze/workspace/toxpatho-vlm/docs/reviews/2026-12-09_qwen35_neon.md の条件 (A)1〜3・(B)1〜3 への対応を、コミット 9782153 で入れました。差分は git diff 4f0c251..9782153 です。要約でなく差分と原文で確かめてください。
+- (A): /home/benze/workspace/toxpatho-vlm/docs/preregistration.md 1 節の「0012 の結果と扱い」と末尾の「変更の記録」。
+- (B)1: /home/benze/workspace/toxpatho-vlm/experiments/0009_20261206_aggregate_5fold/experiment.py の paired_boot（diff が空のとき乱数を使わず NaN の行）と感度の確認（W2 が空のとき空の表）。手元で sensitivity_mass_min を一時的に 1.01 にして実行し、completion.json まで書かれ、本番の rq1.csv の判定が変わらないことを確かめた（設定は元に戻した）。通常の設定でも rq1.csv の判定は前と同じ。
+- (B)2: 0004 の results.json に yes_no_mass_median、0009 の results.json に指示文ごとの中央値と 0.9 未満の割合、sensitivity_mass_summary.csv と results.json に残った n_wsi・n_compounds_wsi。
+- (B)3: 0006 で del model の直後に gc.collect()。
+- ついでに 0012 の config.yml のコメントの混ざりを直した。
+推奨事項（27B の 0006 も 1 層を先に通す、VENV_FLAVOR の残りに注意、旧出力の退避、STATUS の更新）は従う予定。
+少なくとも次を確かめてください: 計画にない簡略化、隠れた代替処理（特に今回の空のときの扱いが本番の失敗を隠さないか）、データの漏れ、結果を見た後の判定規則の変更、ハードコードや外した確認、計画・設定・コードの食い違い。
+(A)(B) それぞれ「承認」「条件付き承認」「却下」で答えてください。
