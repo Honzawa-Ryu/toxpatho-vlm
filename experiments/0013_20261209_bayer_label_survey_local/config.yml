@@ -35,12 +35,19 @@ models:
   qwen3vl_32b: {model_id: Qwen/Qwen3-VL-32B-Instruct, revision: 0cfaf48183f594c314753d30a4c4974bc75f3ccb, group: general, node: grace}
   qwen25vl_32b: {model_id: Qwen/Qwen2.5-VL-32B-Instruct, revision: 7cfb30d71a1f4f49a57592323337a4a4727301da, group: general, node: grace}
   qwen35_35b_a3b: {model_id: Qwen/Qwen3.5-35B-A3B, revision: 2508b2437e382c605eb0fc52b83f5545960f6b4a, group: general, node: grace, chat_kwargs: {enable_thinking: false}}
-  qwen4_35b_a3b_fp8: {model_id: Qwen/Qwen4-35B-A3B-FP8, revision: 96ea0a8503cae69ab63ba4710bce595e50d2998e, group: general, node: grace, chat_kwargs: {enable_thinking: false}}   # bf16 は 114 GB で Grace に載らないので FP8 版
+  qwen4_35b_a3b_fp8: {model_id: Qwen/Qwen4-35B-A3B-FP8, revision: 96ea0a8503cae69ab63ba4710bce595e50d2998e, group: general, node: grace, chat_kwargs: {enable_thinking: false}, remote_code_compare: true, builtin_processor: {tokenizer_subfolder: tokenizer-compat}, hub_kernels: true}
+  # ↑ FP8 の行列計算に HF Hub のカーネル（kernels-community/finegrained-fp8）が要る。外部の実行コードなので、本人の許可（2026-12-09）を得てこのモデルだけ使う。
+  #   処理器は、独自コードと組み込みの部品で 272 枚の入力がすべて一致した（--compare-processors、ジョブ 29430）ので、既定の組み込みの部品を使う。
+  # ↑ bf16 は 114 GB で Grace に載らないので FP8 版。処理器（processing_qwen4.py・tokenization_qwen4.py）が配布元の独自コードで、
+  #   AutoProcessor は trust_remote_code を求める。本人の依頼（2026-12-09）で、独自コードを許した場合（--remote-code）と、
+  #   組み込みの部品（Qwen3VLProcessor・Qwen2VLImageProcessor と配布元の tokenizer-compat/）で組んだ場合を比べる。
+  #   既定（フラグなし）は組み込みの部品。モデル本体（qwen4_moe）は transformers に組み込みで、独自コードは使わない。
   gemma4_31b: {model_id: google/gemma-4-31B-it, revision: 842da3794eaa0b77d5f08bae87a17459d91ff475, group: general, node: grace, chat_kwargs: {enable_thinking: false}}
   gemma4_26b_a4b: {model_id: google/gemma-4-26B-A4B-it, revision: 4d7ae4984b7db7de8f8457170b3f1a419ee76d52, group: general, node: grace, chat_kwargs: {enable_thinking: false}}
   internvl35_8b: {model_id: OpenGVLab/InternVL3_5-8B-HF, revision: 741a7d03020411e666c6109218ab71e08151ef86, group: general, node: creator}
   internvl35_38b: {model_id: OpenGVLab/InternVL3_5-38B-HF, revision: 7c830fc25e874f9a861087e3c70587f2b9b555f3, group: general, node: grace}
-  mistral_small32_24b: {model_id: mistralai/Mistral-Small-3.2-24B-Instruct-2506, revision: 95a6d26c4bfb886c58daf9d3f7332c857cb27b43, group: general, node: grace}
+  # Mistral-Small-3.2-24B は外した（2026-12-09 の動作確認 29378）: 公式の配布に HF の処理器の設定（preprocessor_config.json）が無く、AutoProcessor で読めない。
+  # 第三者の再配布を使うと出どころが変わるので使わない。報告に「回せなかった」と書く。
   # 医療で追加学習したモデル
   lingshu_7b: {model_id: lingshu-medical-mllm/Lingshu-7B, revision: b98aecd41dfd9d7545a6b8e2f4743ae8471bd7a9, group: medical, base: qwen25vl_7b, node: creator}
   lingshu_32b: {model_id: lingshu-medical-mllm/Lingshu-32B, revision: 36b98277cacb60db86f34b75ce0540b1ea35183c, group: medical, base: qwen25vl_32b, node: grace}

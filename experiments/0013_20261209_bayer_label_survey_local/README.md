@@ -26,6 +26,12 @@ patch-prototype-making の 0045 では、閉じたモデル（CLI 経由の 12 �
 - 思考（推論）を切れるモデルは切る（Qwen3.5・Qwen4・Gemma 4 は `enable_thinking: false`）。Patho-R1 は切れないので、そのまま推論させる。0045 の閉じたモデルは各 CLI の既定の推論の強さだったので、この点は閉じたモデルに有利な違いとして報告に書く。
 - 生成の上限は 2,048 トークン。上限に届いた件数を記録する。
 - 精度は bf16。Qwen4-35B-A3B は bf16 で 114 GB あり Grace に載らないので、公式の FP8 版を使う。
+- 外部の実行コード: transformers 5 系は既定で HF Hub のカーネル（kernels-community）を取って使う。全モデルで切る（run_slurm.sh の `USE_HUB_KERNELS=NO`）。
+  - 例外は Qwen4 の FP8 版だけ。FP8 の行列計算に `kernels-community/finegrained-fp8` が要り、切ると読み込めない（ジョブ 29428）。本人の許可（2026-12-09）を得て、このモデルだけ使う（config の `hub_kernels: true`）。
+  - Qwen3.5-9B では、カーネルの有無で隠れ状態（33 層）と最後の logits が Grace・Creator とも完全に一致した（一時的な確認、2026-12-09）。
+- Qwen4 の処理器は配布元の独自コード（`trust_remote_code`）。本人の依頼で、独自コードの処理器と組み込みの部品（Qwen3VLProcessor・Qwen2VLImageProcessor と配布元の tokenizer-compat/）を比べた。
+  - 272 枚すべてで入力（トークン列 1,097・画素値の差 0.0・格子・項目）が一致した（`--compare-processors`、ジョブ 29430）。
+  - 12 枚で答えさせても、生成された文が 12/12 で一致した（29437 と 29438）。本番は組み込みの部品を使う。
 
 ## モデル（18、config.yml）
 
@@ -36,6 +42,7 @@ patch-prototype-making の 0045 では、閉じたモデル（CLI 経由の 12 �
 | 医療 | Lingshu-7B・32B（Qwen2.5-VL が元）、MedGemma 27B、MedGemma 2 26B-A4B（Gemma 4 が元） | Creator・Grace |
 
 - MedGemma の 2 つは HF で利用条件への同意が要る。本人が同意したら回す。同意が無ければ回さず、その旨を報告に書く。
+- Mistral-Small-3.2-24B は外した。公式の配布に HF の処理器の設定が無く読み込めなかった（動作確認 29378）。第三者の再配布は出どころが変わるので使わない。
 - 読み込めない・動かないモデルが出たら、別のモデルや設定に黙って替えない。原因と一緒に「回せなかった」と報告に書く。
 
 ## 報告するもの（探索的、判定規則なし）
@@ -47,7 +54,8 @@ patch-prototype-making の 0045 では、閉じたモデル（CLI 経由の 12 �
 ## 計算と片付け
 
 - 1 モデル 1 ジョブ。8B 級は Creator（`large-creator`、`--mem 64g`）、それより大きいものは Grace（`x-large-grace`、`--mem 110g`）。初回の取得は `HF_HUB_OFFLINE=0`。
-- 先に、読み込みが難しそうな 5 モデル（Qwen3-VL-8B、InternVL3.5-8B、Gemma 4 26B-A4B、Qwen4 FP8、Mistral）で 12 枚の動作確認をする（結果は判断に使わない）。
+- 失敗の判定は Slurm の状態ではなく、ジョブごとの `logs/<実験>/<job>/run_metadata.yaml` の status で見る（子の失敗でも Slurm は COMPLETED になる）。
+- 先に、読み込みが難しそうな 5 モデル（Qwen3-VL-8B、InternVL3.5-8B、Gemma 4 26B-A4B、Qwen4 FP8、Mistral）で 12 枚の動作確認をした（結果は判断に使わない）。Qwen3-VL-8B 1.7 秒/枚・18 GB、InternVL3.5-8B 1.4 秒・18 GB、Gemma 4 26B-A4B 4.3 秒・52 GB、Qwen4 FP8 4.7 秒・60 GB。12 枚すべてで答えが読めた。Mistral は読み込めず外した。
 - 重みは共通の HF キャッシュ（`/workspace/filesrv02/honzawa/data/models/hf_hub`）に入る。新しく取るモデルは合計約 700 GB になるので、回し終えて結果を確かめたモデルから消す。本流で使うモデル（Qwen2.5-VL-7B、Patho-R1-7B、Qwen3.5-9B・27B）は残す。
 
 ## 出力

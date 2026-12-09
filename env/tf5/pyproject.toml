@@ -36,6 +36,8 @@ dependencies = [
     "tokenizers",
     "safetensors",
     "huggingface-hub",
+    "tiktoken",   # Qwen4 の配布元の tokenizer（tokenization_qwen4.py）が使う（0013 で組み込みの処理器と比べる、2026-12-09）
+    "xgrammar",   # 同じく Qwen4 の配布元の処理器のコードが読み込む（0013 の比較だけで使う）
 
     # --- MLLM（Qwen2.5-VL）---
     "qwen-vl-utils",

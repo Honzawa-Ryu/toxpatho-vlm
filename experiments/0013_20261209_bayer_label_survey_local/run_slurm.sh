@@ -42,6 +42,7 @@ export APPTAINER_BIND="/workspace/filesrv02/honzawa"
 export HF_HUB_CACHE="/workspace/filesrv02/honzawa/data/models/hf_hub"
 export HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-1}   # 初回の取得は HF_HUB_OFFLINE=0 で投入する
 export VENV_FLAVOR=tf5                      # transformers 5 系の環境（env/tf5）
+export USE_HUB_KERNELS=NO                   # transformers 5 系は既定で HF Hub のカーネル（外から取る実行コード）を使う。全モデルを PyTorch の実装にそろえる
 
 # =====================================================
 # Storage
