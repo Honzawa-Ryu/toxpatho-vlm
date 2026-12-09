@@ -28,6 +28,7 @@ def main() -> None:
         config["pooled_dir"] = str(Path(config["pooled_dir"]).parent / f"{args.model}__size504__folds01234")
         qprefix = f"{args.model}__"
         config["qwen_tok"]["layers"] = config["qwen_tok"].get("model_layers", {}).get(args.model, config["qwen_tok"]["layers"])
+        config["qwen_tok"]["fold_groups"] = config["qwen_tok"].get("model_fold_groups", {}).get(args.model, config["qwen_tok"]["fold_groups"])
         variant_key = args.model
     run_dir = Path(get_run_dir(project_root, __file__, variant_key, output_root=os.environ.get("OUTPUT_ROOT")))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
