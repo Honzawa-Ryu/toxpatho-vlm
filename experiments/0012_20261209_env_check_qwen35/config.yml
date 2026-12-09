@@ -9,7 +9,7 @@ images_256: outputs/0002_20261205_audit_patch_set/default/patches_256_uint8.npy
 n_patches: 64          # 全 9,710 枚から等間隔に取る
 size: 504
 batch_size: 8
-n_structure_patches: 8
-diagnose_top_k: 10       # --diagnose で記録する答えの位置の上位トークンの数   # --structure の指示文の不変性に使うパッチの数（0001 と同程度）
+n_structure_patches: 8   # --structure の指示文の不変性に使うパッチの数（0001 と同程度）
+diagnose_top_k: 10       # --diagnose で記録する答えの位置の上位トークンの数
 expected_yes: ["Yes", "yes", "YES", " Yes", " yes"]
 expected_no: ["No", "no", "NO", " No", " no"]

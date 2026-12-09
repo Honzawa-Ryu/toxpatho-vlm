@@ -138,6 +138,10 @@ def main() -> None:
         for (task, neg), c in C.groupby(level=["task", "neg"]):
             for a, b in pairs:
                 diff = (c[a] - c[b]).dropna().to_numpy()
+                if len(diff) == 0:  # 感度の確認で WSI が残らない場合だけ起きる。乱数は使わないので本番の列は変わらない
+                    boot.append({"task": task, "neg": neg, "a": a, "b": b, "n_compounds": 0, "diff": float("nan"),
+                                 "ci_lo": float("nan"), "ci_hi": float("nan"), "p_le_margin": float("nan")})
+                    continue
                 bs = np.array([rng.choice(diff, len(diff), replace=True).mean() for _ in range(config["n_boot"])])
                 boot.append({"task": task, "neg": neg, "a": a, "b": b, "n_compounds": len(diff), "diff": float(diff.mean()),
                              "ci_lo": float(np.percentile(bs, 2.5)), "ci_hi": float(np.percentile(bs, 97.5)),
@@ -182,8 +186,15 @@ def main() -> None:
             summ, rows = evaluate_sets(P, m, folds, within_wsi_auroc, mp, mn)
             S2 += [{"task": task, "method": m, "neg": n, **v} for n, v in summ.items()]
             W2 += [{"task": task, "method": m, **r} for r in rows]
-    B2 = paired_boot(pd.DataFrame(W2), [["probe_a", "answer"]])
-    pd.DataFrame(S2).to_csv(run_dir / "sensitivity_mass_summary.csv", index=False)
+    W2 = pd.DataFrame(W2)
+    B2 = paired_boot(W2, [["probe_a", "answer"]]) if len(W2) else pd.DataFrame()
+    # 残った WSI と化合物の数（選択の偏りと数の減少を並べて読むため。事前登録 1 節）
+    n_left = (W2.groupby(["task", "method", "neg"]).agg(n_wsi=("slide_id", "nunique"), n_compounds_wsi=("compound", "nunique")).reset_index()
+              if len(W2) else pd.DataFrame(columns=["task", "method", "neg", "n_wsi", "n_compounds_wsi"]))
+    S2 = pd.DataFrame(S2)
+    if len(S2):
+        S2 = S2.merge(n_left, on=["task", "method", "neg"], how="left")
+    S2.to_csv(run_dir / "sensitivity_mass_summary.csv", index=False)
     B2.to_csv(run_dir / "sensitivity_mass_bootstrap.csv", index=False)
     sens_n.to_csv(run_dir / "sensitivity_mass_counts.csv", index=False)
 
@@ -191,7 +202,10 @@ def main() -> None:
     curve.to_csv(run_dir / "layer_curve.csv", index=False)
     piv = summary[(summary.neg == "N1") & ~summary.method.str.contains("_L")].pivot(index="method", columns="task", values="within_wsi")
     res = {"N1_within_wsi": piv.round(4).to_dict(), "rq1": R1.to_dict("records"),
+           "yes_no_mass": {pr: {"median": float(x.median()), "frac_lt_0.9": float((x < 0.9).mean())}
+                           for pr, x in A4.groupby("prompt")["yes_no_mass"]},
            "sensitivity_mass": {"min_mass": config["sensitivity_mass_min"], "counts": sens_n.to_dict("records"),
+                                "n_left": n_left.to_dict("records"),
                                 "probe_a_minus_answer": B2.to_dict("records")},
            "layer_choice": pd.DataFrame(layer_rows)[["task", "neg_mode", "fold", "layer"]].to_dict("records")}
     (run_dir / "results.json").write_text(json.dumps(res, indent=2, ensure_ascii=False, default=float))

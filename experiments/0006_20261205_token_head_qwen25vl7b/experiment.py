@@ -4,6 +4,7 @@
 同点（差 tie_eps 未満）は小さい学習率・早いステップを選ぶ。選んだ設定で学習側 4 fold 全体で学習し直し、test のパッチとトークンのスコアを出す。
 """
 import argparse
+import gc
 import json
 import logging
 import os
@@ -90,6 +91,7 @@ def main() -> None:
         if b0 // bs % 200 == 0:
             log.info(f"extract {b0 + len(idx)}/{N} {time.time() - t0:.0f}s")
     del model
+    gc.collect()  # Grace の統合メモリで 27B（55 GB）を確実に解放してから T を GPU に移す
     torch.cuda.empty_cache()
     T = T.to("cuda")
     n_tok = T.shape[1]

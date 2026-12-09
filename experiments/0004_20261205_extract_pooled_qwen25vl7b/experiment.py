@@ -123,6 +123,7 @@ def main() -> None:
            "venv_flavor": os.environ.get("VENV_FLAVOR", ""), "size": args.size, "n_patches": N,
            "n_layers_incl_embedding": L, "hidden": D, "n_image_tokens": n_img_tokens, "elapsed_s": time.time() - t0,
            "no_image": no_image,
+           "yes_no_mass_median": A.groupby("prompt")["yes_no_mass"].median().astype(float).to_dict(),
            "yes_no_mass_lt_0.9": A.groupby("prompt")["yes_no_mass"].apply(lambda x: float((x < 0.9).mean())).to_dict(),
            "frac_answer_yes": A.groupby("prompt")["score"].apply(lambda x: float((x > 0).mean())).to_dict()}
     (run_dir / "results.json").write_text(json.dumps(res, indent=2, ensure_ascii=False))

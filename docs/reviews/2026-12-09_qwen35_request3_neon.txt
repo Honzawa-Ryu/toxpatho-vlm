@@ -1,0 +1,18 @@
+リポジトリ /home/benze/workspace/toxpatho-vlm（ブランチ mllm）のレビューを依頼します。日本語で答えてください。私（Claude）の説明は要約にすぎないので、必ず原文のファイル・差分・出力を読んで確かめてください。私は前回、出力の数字を誤って要約しました（27B の Yes/No の確率の合計の中央値を 0.99 以上と書いたが、実際は単細胞壊死で 0.899）。
+
+経緯: これまでのレビュー /home/benze/workspace/toxpatho-vlm/docs/reviews/2026-12-09_qwen35_agy.md と 2026-12-09_qwen35_agy_2.md は、Agy の既定のモデルで受けた。規則が変わり、承認は Gemini 4 Neon が出すことになったので、全体をあらためて見てほしい。
+
+対象:
+(A) 方針: /home/benze/workspace/toxpatho-vlm/docs/preregistration.md 全体（特に 1 節の「比較の 3・4 番目」「0012 の結果と扱い（案）」「モデルが増えたときの判定」、4 節の Holm の補足、末尾の「変更の記録」）と /home/benze/workspace/toxpatho-vlm/docs/plan.md の 4.1 節。
+(B) コード: git diff 680de42~1..4f0c251。実験 0004・0005・0006・0008・0009・0012 の experiment.py・config.yml・run_slurm.sh、scripts/sif_env.sh、tools/uv_sync.sh、env/tf5/。
+(C) 0012 の出力: /home/benze/workspace/toxpatho-vlm/outputs/0012_20261209_env_check_qwen35/ の各 results.json・per_patch.csv・top_tokens.csv・prompt_consistency.csv。
+
+判断してほしい点:
+1. 0012 で基準に届かなかった 2 点の扱い（事前登録 1 節の案）。(a) 並びの確認を、層 0 の最大の変化から patch_embed の出力での一致に置き換えること。(b) 27B の単細胞壊死で Yes と No の確率の合計の中央値が 0.899 だったが、指示文を変えずに回し、0009 の感度の確認（合計 0.9 以上のパッチだけで回答スコアとプローブ (a) を比べ直す、判定には使わない）を足すこと。代わりに 27B を外す、指示文を変える、などの方がよいか。
+2. 0009 の Holm の閾値（片側 0.025）、感度の確認の実装（paired_boot への切り出しで本番の乱数の列が変わらないこと。手元の試験では Qwen2.5 の rq1.csv がクラスタの再集計 29312 と一致した）。
+3. 0009 の再集計 29312・29313（Qwen2.5・Patho-R1、閾値 0.025）は Agy の既定のモデルの承認で投入した。結果は判定が変わらなかった。追認できるか。
+
+予定している投入（承認後）: 0009 を Qwen2.5・Patho-R1 で再実行（感度の確認の出力を足すため。旧出力は退避）。9B は Creator（x86_64）で 0004（VENV_FLAVOR=tf5、large-creator、--mem 100g）→ 0005（-p large-creator、XV=qwen35_9b__size504、FOLDS=0,1,2,3,4、主の環境）→ 0006（先に LAYER=16 FOLDS=0 の 1 本で通し、その後 層 0・8・16・24・32 × fold 0〜4 の残り、1 ジョブ 1 fold、VENV_FLAVOR=tf5、large-creator、--mem 100g）→ 0009 → 0008。27B は Grace（aarch64）で 0004（x-large-grace、--mem 110g、--time 07:00:00）→ 0005 → 0006（層 0・16・32・48・64、1 ジョブ 1 層 5 fold、x-large-grace、--mem 110g、--time 12:00:00）→ 0009 → 0008。
+
+少なくとも次を確かめてください: 計画にない簡略化、隠れた代替処理（例外の握りつぶし、失敗時のダミー値や方式の切り替え）、データの漏れ（WSI・化合物・固定の fold）、結果を見た後の指標・閾値・判定規則の変更、ハードコードした数値や外した確認、計画・設定・コードの食い違い。
+(A)(B) それぞれ「承認」「条件付き承認」「却下」を書き、条件は具体的に挙げてください。
