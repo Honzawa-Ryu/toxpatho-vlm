@@ -10,6 +10,7 @@ min_pos_per_wsi: 1
 min_neg_per_wsi: 10
 n_boot: 2000
 rq1_margin: 0.05
+holm_alpha_one_sided: 0.025         # 副の検定の Holm 調整後の片側 p の閾値（主の 95% 両側区間と同じ水準）
 pooled_dir: outputs/0005_20261205_probe_pooled_vs_answer/folds01234
 qwen_tok:
   dir: outputs/0006_20261205_token_head_qwen25vl7b

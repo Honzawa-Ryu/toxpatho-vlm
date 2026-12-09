@@ -1,0 +1,18 @@
+このリポジトリ（toxpatho-vlm、ブランチ mllm）のレビューを依頼します。日本語で答えてください。要約ではなく原文のファイルと差分を読んでください。
+
+対象は 2 つです。
+(A) 方針の変更: 比較するモデルに Qwen3.5-9B と Qwen3.5-27B を足す。docs/preregistration.md の 1 節の追記（比較の 3・4 番目）と docs/plan.md の 4.1 節の追記。何を比べ、主の指標は何で、どの結果からどの結論を出すかが既存の事前登録（RQ1 の判定規則、4 節）と整合しているか。
+(B) 本番ジョブの前のコード: git diff 680de42~1..aa2ae2d（コミット 680de42・cefcc6c・aa2ae2d）。
+ - 680de42: 0009 の RQ1 判定で、副の検定に Holm 調整後の p を使うよう直した（既に再集計 29270・29271 を実行済み。数値は同じで、Qwen の核分裂像 N3 の判定だけ「支持」から「保留」に変わった）。
+ - cefcc6c: transformers 5 系の別環境 env/tf5（scripts/sif_env.sh の VENV_FLAVOR、tools/uv_sync.sh）、0004・0006 のモデル読み込みを AutoModelForImageTextToText と dtype= に変更、chat_kwargs（enable_thinking=false）、alt_models に qwen35_9b・qwen35_27b（候補トークン id は Qwen3.5 の tokenizer.json から取った）、0005 の副の層を linspace8 に、0009 の model_layers、0012 環境の確認の実験。
+ - aa2ae2d: 0009 の model_fold_groups。
+予定している投入: 0004（--model qwen35_9b / qwen35_27b、--size 504、VENV_FLAVOR=tf5 を環境変数で付ける）→ 0005（--extract-variant <model>__size504 --folds 0,1,2,3,4）→ 0006（9B は Creator で 1 ジョブ 1 層 1 fold、27B は Grace で 1 ジョブ 1 層 5 fold）→ 0009（--model）→ 0008（--model）。0012（取得と環境の確認、64 パッチ）は判定に使わない確認として先に投入済み。
+
+少なくとも次を確かめてください。
+1. 計画にない簡略化（パッチ・fold・層・探索範囲・対照を黙って減らしていないか）。Qwen2.5 と違う点（画像が処理器の中で 512 px になること、層の選び方）が比較を不公平にしていないか。
+2. 隠れた代替処理（例外の握りつぶし、失敗時のダミー値や方式の切り替え）。
+3. データの漏れ（WSI・化合物をまたぐ、固定の fold の破れ）。
+4. 結果を見た後での指標・閾値・判定規則の変更。680de42 は事後の修正なので、事前登録の文言どおりかを特に確かめてください。
+5. ハードコードした数値、外したり無効にしたテスト・確認。
+6. 計画・設定・コードの食い違い。既存の Qwen2.5・Patho-R1 の再実行に影響しないか（AutoModelForImageTextToText への変更、0005 の linspace8 が 29 層で元の [0,4,...,28] と一致するか）。
+最後に (A) と (B) それぞれについて「承認」「条件付き承認」「却下」のどれかを書き、条件や直すべき点を具体的に挙げてください。

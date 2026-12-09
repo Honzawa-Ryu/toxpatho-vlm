@@ -69,7 +69,7 @@ PYTHON_PATH="${PROJECT_ROOT}/experiments/${EXP_NAME}/experiment.py"
 # =====================================================
 
 RUN_MODE="single"
-RUN_COMMAND="python ${PYTHON_PATH} --model=${MODEL}"
+RUN_COMMAND="python ${PYTHON_PATH} --model=${MODEL} ${EXTRA_ARGS:-}"
 
 # =====================================================
 # Array run にしたい場合

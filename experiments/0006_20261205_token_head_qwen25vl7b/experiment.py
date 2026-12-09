@@ -81,15 +81,17 @@ def main() -> None:
         with torch.inference_mode():
             out = model(**inp, output_hidden_states=True)
         pos = (inp["input_ids"][0] == model.config.image_token_id).nonzero()[:, 0]
+        assert all(torch.equal((inp["input_ids"][j] == model.config.image_token_id).nonzero()[:, 0], pos) for j in range(len(idx)))
         h = F.normalize(out.hidden_states[args.layer][:, pos].float(), dim=-1).half()
-        if T is None:
-            T = torch.empty((N, len(pos), h.shape[-1]), dtype=torch.float16, device="cuda")
-        T[idx[0]:idx[-1] + 1] = h
+        if T is None:  # 抽出中は CPU に置き、モデルを消してから GPU に移す（9B を A6000 に載せるため。値は同じ）
+            T = torch.empty((N, len(pos), h.shape[-1]), dtype=torch.float16)
+        T[idx[0]:idx[-1] + 1] = h.cpu()
         del out
         if b0 // bs % 200 == 0:
             log.info(f"extract {b0 + len(idx)}/{N} {time.time() - t0:.0f}s")
     del model
     torch.cuda.empty_cache()
+    T = T.to("cuda")
     n_tok = T.shape[1]
     log.info(f"tokens {tuple(T.shape)} in {time.time() - t0:.0f}s")
 
@@ -146,6 +148,8 @@ def main() -> None:
     pd.DataFrame(inner_rows).to_csv(run_dir / "inner_cv.csv", index=False)
     pd.concat(pred_frames).to_parquet(run_dir / "predictions.parquet", index=False)
     results.update({"layer": args.layer, "n_image_tokens": int(n_tok), "elapsed_s": time.time() - t0})
+    import transformers
+    results["env"] = {"transformers": transformers.__version__, "venv_flavor": os.environ.get("VENV_FLAVOR", "")}
     (run_dir / "results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False, default=float))
     complete_run(run_dir)
 

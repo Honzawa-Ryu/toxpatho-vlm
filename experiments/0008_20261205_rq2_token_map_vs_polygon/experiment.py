@@ -85,6 +85,7 @@ def main() -> None:
             for neg in config["neg_modes"]:
                 S = np.load(project_root / sdir / f"token_scores_{task}_{neg}.npy")
                 g = int(round(np.sqrt(S.shape[1])))
+                assert g * g == S.shape[1], S.shape
                 C = centers(g)
                 # 全正例でトークン中心ごとの「hit_px 以内か」を先に計算
                 hitmat = {i: shapely.distance(u, shapely.points(C)) <= hit_px for i, u in unions.items()}

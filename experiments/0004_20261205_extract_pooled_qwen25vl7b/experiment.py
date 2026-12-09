@@ -54,7 +54,7 @@ def main() -> None:
     processor = AutoProcessor.from_pretrained(model_dir)
     image_token_id = model.config.image_token_id
     n_layers = model.config.text_config.num_hidden_layers if hasattr(model.config, "text_config") else model.config.num_hidden_layers
-    L, D = n_layers + 1, model.config.hidden_size if hasattr(model.config, "hidden_size") else model.config.text_config.hidden_size
+    L, D = n_layers + 1, model.config.text_config.hidden_size if hasattr(model.config, "text_config") else model.config.hidden_size
     yes_t = torch.tensor(config["yes_ids"], device="cuda")
     no_t = torch.tensor(config["no_ids"], device="cuda")
     log.info(f"model {model_dir.name}, L={L}, D={D}, N={N}, size={args.size}")
@@ -118,7 +118,9 @@ def main() -> None:
         a.flush()
     A = pd.DataFrame(rows)
     A.to_parquet(run_dir / "answer_scores.parquet", index=False)
-    res = {"model_id": config["model_id"], "revision": model_dir.name, "size": args.size, "n_patches": N,
+    import transformers
+    res = {"model_id": config["model_id"], "revision": model_dir.name, "transformers": transformers.__version__,
+           "venv_flavor": os.environ.get("VENV_FLAVOR", ""), "size": args.size, "n_patches": N,
            "n_layers_incl_embedding": L, "hidden": D, "n_image_tokens": n_img_tokens, "elapsed_s": time.time() - t0,
            "no_image": no_image,
            "yes_no_mass_lt_0.9": A.groupby("prompt")["yes_no_mass"].apply(lambda x: float((x < 0.9).mean())).to_dict(),

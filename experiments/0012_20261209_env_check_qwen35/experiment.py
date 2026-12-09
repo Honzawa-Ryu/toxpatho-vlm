@@ -20,11 +20,12 @@ def main() -> None:
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, help="0004 の alt_models の名前（qwen35_9b / qwen35_27b）")
+    ap.add_argument("--structure", action="store_true", help="指示文による画像トークンの不変性と、トークンの並び（行優先）だけを確かめる")
     args = ap.parse_args()
     config = yaml.safe_load(open(Path(__file__).parent / "config.yml"))
     c4 = yaml.safe_load(open(project_root / config["models_from"]))
     m = c4["alt_models"][args.model]
-    variant_key = f"{args.model}__{platform.machine()}"
+    variant_key = f"{args.model}__{platform.machine()}" + ("__structure" if args.structure else "")
     run_dir = Path(get_run_dir(project_root, __file__, variant_key, output_root=os.environ.get("OUTPUT_ROOT")))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(sys.stdout), logging.FileHandler(run_dir / "experiment.log")])
@@ -71,6 +72,10 @@ def main() -> None:
 
     prompts = c4["prompts"]
     ck = m.get("chat_kwargs", {})
+    if args.structure:
+        structure_checks(model, processor, chat, prompts, ck, config, project_root, run_dir, res, log)
+        complete_run(run_dir)
+        return
     res["prompt_tail"] = chat(prompts["mitosis"], **ck)[-80:]
     imgs = np.load(project_root / config["images_256"], mmap_mode="r")
     rows_idx = np.linspace(0, len(imgs) - 1, config["n_patches"]).round().astype(int)
@@ -118,6 +123,60 @@ def main() -> None:
     (run_dir / "results.json").write_text(json.dumps(res, indent=2, ensure_ascii=False, default=float))
     log.info(json.dumps(res, ensure_ascii=False, default=float))
     complete_run(run_dir)
+
+
+def structure_checks(model, processor, chat, prompts, ck, config, project_root, run_dir, res, log):
+    """0001 と同じ 2 つの確認を Qwen3.5 で行う。
+    (1) 画像は指示文より前なので、指示文を変えても画像トークンの状態は変わらないはず（0004 は最初の指示文、0006 は中立の指示文から取る）。
+    (2) 既知の位置に黒い正方形を置くと、層 0 で最も変わるトークンがその位置（行優先の並び）になるはず（0008 の格子の前提）。"""
+    import torch
+    from PIL import Image
+
+    imgs = np.load(project_root / config["images_256"], mmap_mode="r")
+    size = config["size"]
+    n_layers = model.config.text_config.num_hidden_layers
+    layers = sorted({int(round(x)) for x in np.linspace(0, n_layers, 5)})
+
+    def forward(img, prompt):
+        inp = processor(text=[chat(prompt, **ck)], images=[img], return_tensors="pt").to("cuda")
+        with torch.inference_mode():
+            out = model(**inp, output_hidden_states=True)
+        pos = (inp["input_ids"][0] == model.config.image_token_id).nonzero()[:, 0]
+        return out, pos, inp["image_grid_thw"][0].tolist()
+
+    consistency = []
+    for i in np.linspace(0, len(imgs) - 1, config["n_structure_patches"]).round().astype(int):
+        img = Image.fromarray(imgs[i]).resize((size, size), Image.BICUBIC)
+        a, pa, _ = forward(img, prompts["mitosis"])
+        b, pb, _ = forward(img, prompts["neutral"])
+        assert torch.equal(pa, pb), "画像トークンの位置が指示文で変わった"
+        for l in layers:
+            ha, hb = a.hidden_states[l][0, pa].float(), b.hidden_states[l][0, pb].float()
+            consistency.append({"row": int(i), "layer": l, "max_abs_diff": (ha - hb).abs().max().item(),
+                                "max_abs": ha.abs().max().item(),
+                                "min_cos": torch.nn.functional.cosine_similarity(ha, hb, -1).min().item()})
+        del a, b
+    C = pd.DataFrame(consistency)
+    C.to_csv(run_dir / "prompt_consistency.csv", index=False)
+
+    base = Image.fromarray(imgs[0]).resize((size, size), Image.BICUBIC)
+    out0, pos0, thw = forward(base, prompts["neutral"])
+    g = int(thw[1]) // 2  # 2×2 をまとめた後の 1 辺のトークン数
+    edges = np.round(np.linspace(0, size, g + 1)).astype(int)
+    h0 = out0.hidden_states[0][0, pos0].float()
+    order = []
+    for r, c in [(0, 0), (0, g - 1), (g - 1, 0), (g // 2, g // 3), (g - 1, g - 1)]:
+        arr = np.asarray(base).copy()
+        arr[edges[r]:edges[r + 1], edges[c]:edges[c + 1]] = 0
+        out1, pos1, _ = forward(Image.fromarray(arr), prompts["neutral"])
+        k = int((out1.hidden_states[0][0, pos1].float() - h0).norm(dim=-1).argmax())
+        order.append({"square_rc": [r, c], "argmax_token": k, "argmax_rc_rowmajor": [k // g, k % g], "match": [k // g, k % g] == [r, c]})
+    res.update({"structure_layers": layers, "grid": g,
+                "prompt_consistency_max_abs_diff_by_layer": C.groupby("layer")["max_abs_diff"].max().to_dict(),
+                "prompt_consistency_min_cos_by_layer": C.groupby("layer")["min_cos"].min().to_dict(),
+                "order_checks": order, "order_all_match": all(o["match"] for o in order)})
+    (run_dir / "results.json").write_text(json.dumps(res, indent=2, ensure_ascii=False, default=float))
+    log.info(json.dumps(res, ensure_ascii=False, default=float))
 
 
 if __name__ == "__main__":
