@@ -38,7 +38,7 @@ patch-prototype-making の 0045 では、閉じたモデル（CLI 経由の 12 �
 | 種類 | モデル | 置き場 |
 |---|---|---|
 | 本リポで使っているもの | Qwen2.5-VL-7B、Patho-R1-7B（病理）、Qwen3.5-9B、Qwen3.5-27B | Creator・Grace |
-| 一般（新しく取る） | Qwen3-VL-8B・32B、Qwen2.5-VL-32B、Qwen3.5-35B-A3B、Qwen4-35B-A3B（FP8）、Gemma 4 31B・26B-A4B、InternVL3.5-8B・38B、Mistral-Small-3.2-24B | 8B 級は Creator、ほかは Grace |
+| 一般（新しく取る） | Qwen3-VL-8B・32B、Qwen2.5-VL-32B、Qwen3.5-35B-A3B、Qwen4-35B-A3B（FP8）、Gemma 4 31B・26B-A4B、InternVL3.5-8B・38B | 8B 級は Creator、ほかは Grace |
 | 医療 | Lingshu-7B・32B（Qwen2.5-VL が元）、MedGemma 27B、MedGemma 2 26B-A4B（Gemma 4 が元） | Creator・Grace |
 
 - MedGemma の 2 つは HF で利用条件への同意が要る。本人が同意したら回す。同意が無ければ回さず、その旨を報告に書く。
