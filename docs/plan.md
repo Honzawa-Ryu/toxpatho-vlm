@@ -101,6 +101,7 @@ patch-prototype-making から派生させ、このリポジトリ（toxpatho-vlm
 - 内部表現が要るので、オープンな重みのモデル。
 - **最初は Qwen2.5-VL-7B-Instruct（Apache-2.0）**。週 1〜2 はこれ 1 つで通す。HF の revision を固定する。
 - 次に同じ構造の病理版 Patho-R1-7B（CC-BY-NC-ND、研究利用）と比べる。PathBind では Patho-R1-7B の方が画像による上乗せが小さいと報告されているので、良くならない結果もあり得る。
+- 2026-12-09 本人の決定: より強い汎用のモデルとして Qwen3.5-27B（主）と Qwen3.5-9B（同じ世代の小さい版、Qwen2.5-VL-7B と規模が近い）を足す。27B は bf16 で A6000 に載らないので Grace で動かす。Qwen3.5 には Qwen-Scope の SAE（残差ストリーム、全層）が公開されていて、RQ3・RQ4 に使える可能性がある。Qwen4-35B-A3B（2026-12-03 公開）は transformers の正式版の対応を待つ。
 - その次の候補: MedGemma 4B（医用画像向けの視覚エンコーダ、利用規約に同意して入手）、Qwen3-VL-8B、InternVL3-8B、Quilt-LLaVA 7B。CPath-Omni は重み未公開、SlideChat は WSI 向けなので外す。
 - 閉じたモデル（Claude Opus・Gemini）は、一部のパッチで出力だけを取り、オープンモデルとの差を測る参照に使う（10 章）。
 

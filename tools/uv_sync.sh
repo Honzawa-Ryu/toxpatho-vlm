@@ -56,6 +56,7 @@ echo "Starting uv sync on compute node..."
 echo "  Project Root : ${PROJECT_ROOT}"
 echo "  SIF          : ${SIF_PATH}"
 echo "  venv         : ${VENV_DIR}"
+echo "  uv project   : ${UV_PROJECT_DIR}"
 echo "  Node         : $(hostname)"
 echo "  Extras       : ${EXTRA_LABEL}"
 echo "=========================================="
@@ -73,7 +74,7 @@ if apptainer exec \
     "${SIF_PATH}" \
     bash -c "
         set -euo pipefail
-        cd ${PROJECT_ROOT}
+        cd ${UV_PROJECT_DIR}
         uv sync --frozen${SYNC_FLAGS}
     "; then
     echo "=========================================="

@@ -56,7 +56,7 @@ def main() -> None:
     import torch.nn.functional as F
     from huggingface_hub import snapshot_download
     from PIL import Image
-    from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
+    from transformers import AutoModelForImageTextToText, AutoProcessor
 
     torch.manual_seed(config["seed"])
     K = pd.read_parquet(config["patches"])
@@ -67,11 +67,11 @@ def main() -> None:
     # --- 画像トークンの抽出（この層だけ）---
     t0 = time.time()
     model_dir = Path(snapshot_download(config["model_id"], revision=config["revision"]))
-    model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-        model_dir, torch_dtype=torch.bfloat16, attn_implementation="sdpa").to("cuda").eval()
+    model = AutoModelForImageTextToText.from_pretrained(
+        model_dir, dtype=torch.bfloat16, attn_implementation="sdpa").to("cuda").eval()
     processor = AutoProcessor.from_pretrained(model_dir)
     text = processor.apply_chat_template([{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": config["neutral_prompt"]}]}],
-                                         tokenize=False, add_generation_prompt=True)
+                                         tokenize=False, add_generation_prompt=True, **config.get("chat_kwargs", {}))
     T = None
     bs = config["batch_size"]
     for b0 in range(0, N, bs):

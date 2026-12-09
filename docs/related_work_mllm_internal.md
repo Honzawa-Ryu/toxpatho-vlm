@@ -43,6 +43,8 @@
   3B / 7B / 32B / 72B。Patho-R1 と Lingshu のベースなので、「病理への適応で内部表現がどう変わるか」を同じ構造で比べる対照になる。7B は Apache-2.0（3B と 72B は別ライセンスとされるが未確認）。
 - **Qwen3-VL** — Qwen Team, "Qwen3-VL Technical Report", arXiv:2511.21631. https://arxiv.org/abs/2511.21631 , 重み: https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct
   dense 2B / 4B / 8B / 32B と MoE 30B-A3B / 235B-A22B。8B は Apache-2.0（HF の表示では 9B パラメータ）。DeepStack で ViT の複数層の特徴を LLM に入れる構造なので、どの層の視覚情報が効くかを調べるときは注意が要る。
+- **Qwen3.5**（2026-12-09 追記）— Qwen Team、2026-02 公開。ブログ: https://qwen.ai/blog?id=qwen3.5 , 重み: https://huggingface.co/Qwen/Qwen3.5-9B , https://huggingface.co/Qwen/Qwen3.5-27B
+  画像・動画をはじめから扱う系列。dense 0.8B / 2B / 4B / 9B / 27B と MoE 35B-A3B / 122B-A10B / 397B-A17B。Apache-2.0。言語モデルは full attention と linear attention の層が混ざる構造（config の layer_types）。視覚エンコーダは 9B と 27B で同じ構成（depth 27、hidden 1152、パッチ 16 px、2×2 をまとめるので 1 トークン 32 px）。語彙は 248,320。チャットテンプレートは既定で思考モード。transformers は 5.2 以降が要る。後継に Qwen3.6（2026-04、27B・35B-A3B）と Qwen4-35B-A3B（2026-12-03、transformers 5.26 の開発版が要る）がある。
 - **InternVL3** — Zhu et al., "InternVL3: Exploring Advanced Training and Test-Time Recipes for Open-Source Multimodal Models", arXiv:2504.10479. https://arxiv.org/abs/2504.10479 , 重み: https://huggingface.co/OpenGVLab/InternVL3-8B
   8B は InternViT-300M-448px-V2.5 + Qwen2.5-7B。MIT（Qwen2.5 部分は Apache-2.0）。
 
@@ -63,6 +65,7 @@
 | LLaVA-Med v1.5 | 7B | CLIP 系（未確認） | Mistral-7B | 研究用途のみ | https://huggingface.co/microsoft/llava-med-v1.5-mistral-7b | 可 |
 | Lingshu | 7B / 32B | Qwen2.5-VL 系（未確認） | Qwen2.5 系 | 未確認 | HF lingshu-medical-mllm | 7B は可 |
 | Qwen2.5-VL-7B | 7B | Qwen ViT（native resolution） | Qwen2.5-7B | Apache-2.0 | HF Qwen/Qwen2.5-VL-7B-Instruct | 可 |
+| Qwen3.5-9B / 27B | 9.7B / 27.8B | Qwen3.5 ViT（depth 27） | Qwen3.5（hybrid attention） | Apache-2.0 | https://huggingface.co/Qwen/Qwen3.5-27B | 9B は可、27B は Grace |
 | Qwen3-VL-8B | 約 9B | Qwen3 ViT + DeepStack | Qwen3-8B | Apache-2.0 | https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct | 可 |
 | InternVL3-8B | 8B | InternViT-300M | Qwen2.5-7B | MIT（Qwen 部分 Apache-2.0） | https://huggingface.co/OpenGVLab/InternVL3-8B | 可 |
 
@@ -184,6 +187,8 @@
   LLaVA-Next の残差ストリームに ImageNet クラスの線形表現があることを示し、多モーダル SAE も学習した。著者は未確認。
 - **Le et al., "Learning biologically relevant features in a pathology foundation model using sparse autoencoders"**, NeurIPS 2024 Workshop / arXiv:2407.10785. https://arxiv.org/abs/2407.10785
   病理基盤モデル（PLUTO の ViT-S）の埋め込みに SAE を当てると、形質細胞やリンパ球の数と相関する次元が得られた。浅い層は色、深い層は細胞型を表す。UNI2-h に SAE を当てて MLLM の特徴と対応づけるときの病理側の先行例。
+- **Qwen-Scope**（2026-12-09 追記）— Qwen Team、arXiv:2605.11887。重み: https://huggingface.co/Qwen/SAE-Res-Qwen3.5-27B-W80K-L0_100 など
+  Qwen3 と Qwen3.5 の残差ストリームの全層に学習した TopK SAE を公開した。Qwen3.5-27B は幅 80K（対話用の版）、9B は幅 64K（Base の版）で、K は 50 と 100。各層の重みは `layer{n}.sae.pt`（W_enc・W_dec・b_enc・b_dec）。ライセンスは Qwen の独自のもの（other）。テキストで学習した SAE なので、画像トークンで意味のある特徴が出るかは確かめていない。RQ3（内部の要素）・RQ4（方向の因果）で、自前で SAE を学習せずに使える候補。27B の全層の重みは大きい（1 層 約 3 GB 程度の見込み）ので、使う層だけを取る。
 - **Huang et al., "Multimodal Task Vectors Enable Many-Shot Multimodal In-Context Learning"**, arXiv:2406.15334. https://arxiv.org/abs/2406.15334
   多数の in-context 例を attention ヘッドの活性に圧縮して注入する。few-shot の例をコンテキストに並べる代わりに使える。
 - **"Vision-Language Models Create Cross-Modal Task Representations"**（旧題 "Task Vectors are Cross-Modal"）, arXiv:2410.22330. https://arxiv.org/abs/2410.22330

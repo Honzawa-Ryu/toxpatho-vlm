@@ -14,6 +14,9 @@ pooled_dir: outputs/0005_20261205_probe_pooled_vs_answer/folds01234
 qwen_tok:
   dir: outputs/0006_20261205_token_head_qwen25vl7b
   layers: [0, 7, 14, 21, 28]
+  model_layers:                     # 層の数が違うモデル（0, 1/4, 1/2, 3/4, 最後）。2026-12-09 追加
+    qwen35_9b: [0, 8, 16, 24, 32]
+    qwen35_27b: [0, 16, 32, 48, 64]
   fold_groups: ["0", "1", "2", "3", "4"]    # 変種名 layer{L}__folds{G}（1 ジョブ 1 fold）
 uni:
   dir: outputs/0007_20261205_uni2h_same_protocol

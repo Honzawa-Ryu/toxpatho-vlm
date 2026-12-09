@@ -19,8 +19,8 @@ other_tasks: [mitosis, single_cell_necrosis, inflammatory_infiltrate, necrosis_a
 n_folds: 5
 outer_folds_to_run: [0]               # まず外側 fold 0 だけで通す（Codex）。通ったら [0, 1, 2, 3, 4]
 C_grid: [0.000001, 0.00001, 0.0001, 0.001, 0.01, 0.1, 1.0, 10.0, 100.0]   # 2026-12-06: fold 0 で下端 1e-4 が選ばれたので広げた
-layers_main: all                       # probe_a は 0〜28 の全層
-layers_secondary: [0, 4, 8, 12, 16, 20, 24, 28]
+layers_main: all                       # probe_a は全層（Qwen2.5 は 0〜28）
+layers_secondary: linspace8               # 0 から最後の層までを 8 点（29 層の Qwen2.5 では [0, 4, 8, ..., 28]。2026-12-09、層の数の違うモデルのため）
 compound_cap: 150                      # 学習の重み（lib/within_wsi_eval.compound_capped_weights、toxpatho-uni 0028 と同じ）
 tie_eps: 0.001
 min_pos_per_wsi: 1

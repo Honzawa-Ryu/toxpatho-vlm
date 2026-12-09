@@ -70,6 +70,8 @@ def main() -> None:
     Cs = config["C_grid"]
     run_folds = config["outer_folds_to_run"]
     layers_main = list(range(n_layers)) if config["layers_main"] == "all" else config["layers_main"]
+    if config["layers_secondary"] == "linspace8":
+        config["layers_secondary"] = sorted({int(round(x)) for x in np.linspace(0, n_layers - 1, 8)})
     mp, mn = config["min_pos_per_wsi"], config["min_neg_per_wsi"]
 
     def inner_auc(score, y, comp, sid):

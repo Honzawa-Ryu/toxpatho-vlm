@@ -88,7 +88,9 @@ require_sif() {
 
 # venv もアーキテクチャごとに分ける（x86_64 と aarch64 のホイールは互換が無い）。
 # uv.lock は共通。tools/uv_sync.sh が UV_PROJECT_ENVIRONMENT にこれを渡して作る。
+# VENV_FLAVOR=tf5 のときは env/tf5 の uv.lock（transformers 5 系、Qwen3.5 用）で .venv-tf5-<arch> を使う。
 resolve_venv_dir() {
     local project_root="$1"
-    export VENV_DIR="${project_root}/.venv-$(uname -m)"
+    export VENV_DIR="${project_root}/.venv${VENV_FLAVOR:+-${VENV_FLAVOR}}-$(uname -m)"
+    export UV_PROJECT_DIR="${project_root}${VENV_FLAVOR:+/env/${VENV_FLAVOR}}"
 }

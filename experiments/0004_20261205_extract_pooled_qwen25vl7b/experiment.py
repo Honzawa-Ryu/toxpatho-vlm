@@ -39,7 +39,7 @@ def main() -> None:
     import torch
     from huggingface_hub import snapshot_download
     from PIL import Image
-    from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
+    from transformers import AutoModelForImageTextToText, AutoProcessor
 
     torch.manual_seed(config["seed"])
     K = pd.read_parquet(config["patches"])
@@ -49,8 +49,8 @@ def main() -> None:
     K[["slide_id", "patch_idx", "compound"] + [c for c in K.columns if c.startswith("task__")]].to_parquet(run_dir / "index.parquet", index=False)
 
     model_dir = Path(snapshot_download(config["model_id"], revision=config["revision"]))
-    model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-        model_dir, torch_dtype=torch.bfloat16, attn_implementation="sdpa").to("cuda").eval()
+    model = AutoModelForImageTextToText.from_pretrained(
+        model_dir, dtype=torch.bfloat16, attn_implementation="sdpa").to("cuda").eval()
     processor = AutoProcessor.from_pretrained(model_dir)
     image_token_id = model.config.image_token_id
     n_layers = model.config.text_config.num_hidden_layers if hasattr(model.config, "text_config") else model.config.num_hidden_layers
@@ -68,7 +68,8 @@ def main() -> None:
 
     def chat(prompt, with_image=True):
         content = ([{"type": "image"}] if with_image else []) + [{"type": "text", "text": prompt}]
-        return processor.apply_chat_template([{"role": "user", "content": content}], tokenize=False, add_generation_prompt=True)
+        return processor.apply_chat_template([{"role": "user", "content": content}], tokenize=False, add_generation_prompt=True,
+                                             **config.get("chat_kwargs", {}))
 
     def answer(logits):
         lp = torch.log_softmax(logits.float(), -1)
