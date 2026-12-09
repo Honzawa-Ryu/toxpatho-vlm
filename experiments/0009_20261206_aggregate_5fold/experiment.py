@@ -155,6 +155,8 @@ def main() -> None:
         run_max = max(run_max, min(1.0, (m_ - i) * p))
         adj.append(run_max)
     R1.loc[sec.index, "p_holm"] = adj
+    # 副は Holm 調整後の p が 0.05 未満のときだけ「支持」（事前登録 4 節）
+    R1.loc[sec.index[(R1.loc[sec.index, "verdict"] == "支持") & (R1.loc[sec.index, "p_holm"] >= 0.05)], "verdict"] = "保留"
     B.to_csv(run_dir / "bootstrap.csv", index=False)
     R1.to_csv(run_dir / "rq1.csv", index=False)
 
