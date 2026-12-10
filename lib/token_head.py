@@ -12,11 +12,16 @@ import torch
 import torch.nn.functional as F
 
 
-def pooled_logits(T: torch.Tensor, wt: torch.Tensor, b: torch.Tensor, tau: float, chunk: int = 1024, return_tokens: bool = False):
-    """T: (n, N, D) fp16（正規化済み）。戻り値: パッチのスコア (n,)、return_tokens なら (n, N) のトークンのスコアも。"""
+def pooled_logits(T: torch.Tensor, wt: torch.Tensor, b: torch.Tensor, tau: float, chunk: int = 1024, return_tokens: bool = False,
+                  rows: torch.Tensor | None = None):
+    """T: (n, N, D) fp16（正規化済み）。戻り値: パッチのスコア (n,)、return_tokens なら (n, N) のトークンのスコアも。
+    rows を渡すと T[rows] を chunk 行ずつ切り出して計算する（T[rows] を一度に作らない。27B を Andre の 48 GB に載せるため、
+    2026-12-10。各 chunk に入る行と順番は T[rows] を chunk ごとに切ったときと同じなので、値は変わらない）。"""
     outs, toks = [], []
-    for i in range(0, T.shape[0], chunk):
-        tl = (T[i:i + chunk] @ wt.half()).float()
+    n = T.shape[0] if rows is None else len(rows)
+    for i in range(0, n, chunk):
+        Tc = T[i:i + chunk] if rows is None else T[rows[i:i + chunk]]
+        tl = (Tc @ wt.half()).float()
         outs.append((torch.logsumexp(tl * tau, dim=1) - math.log(tl.shape[1])) / tau + b)
         if return_tokens:
             toks.append(tl)
@@ -47,7 +52,7 @@ def train_head(T: torch.Tensor, tr: np.ndarray, y: np.ndarray, w: np.ndarray, lr
             entry = {"step": step, "wt": wt.detach().clone(), "b": b.detach().clone()}
             if eval_fn is not None:
                 with torch.no_grad():
-                    s = pooled_logits(T[torch.from_numpy(eval_rows).to(dev)], wt.detach(), b.detach(), tau).cpu().numpy()
+                    s = pooled_logits(T, wt.detach(), b.detach(), tau, rows=torch.from_numpy(eval_rows).to(dev)).cpu().numpy()
                 entry["val"] = eval_fn(s) if np.isfinite(s).all() else float("nan")
             hist.append(entry)
     del Ttr
@@ -87,7 +92,7 @@ def cv_token_head(T: torch.Tensor, y: np.ndarray, usable: np.ndarray, fold: np.n
         w = compound_capped_weights(comp[tr], y[tr], cap)
         e = train_head(T, tr, y, w, lr, tau, step, step)["hist"][-1]
         with torch.no_grad():
-            s, tl = pooled_logits(T[torch.from_numpy(te).to(T.device)], e["wt"], e["b"], tau, return_tokens=True)
+            s, tl = pooled_logits(T, e["wt"], e["b"], tau, return_tokens=True, rows=torch.from_numpy(te).to(T.device))
         patch_scores[te] = s.cpu().numpy()
         tok_scores[te] = tl.cpu().numpy().astype(np.float16)
         if log:
