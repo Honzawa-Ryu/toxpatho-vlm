@@ -102,6 +102,7 @@ patch-prototype-making から派生させ、このリポジトリ（toxpatho-vlm
 - **最初は Qwen2.5-VL-7B-Instruct（Apache-2.0）**。週 1〜2 はこれ 1 つで通す。HF の revision を固定する。
 - 次に同じ構造の病理版 Patho-R1-7B（CC-BY-NC-ND、研究利用）と比べる。PathBind では Patho-R1-7B の方が画像による上乗せが小さいと報告されているので、良くならない結果もあり得る。
 - 2026-12-09 本人の決定: より強い汎用のモデルとして Qwen3.5-27B（計算を優先して回す）と Qwen3.5-9B（同じ世代の小さい版、Qwen2.5-VL-7B と規模が近い）を足す。27B は bf16 で A6000 に載らないので Grace で動かす。Qwen3.5 には Qwen-Scope の SAE（残差ストリーム、全層）が公開されていて、RQ3・RQ4 に使える可能性がある。Qwen4-35B-A3B（2026-12-03 公開）は transformers の正式版の対応を待つ。
+- 2026-12-10 本人の決定（案、Neon の承認待ち）: Gemma 系の 2 組を足す。組 A は MedGemma 2 26B-A4B と Gemma 4 26B-A4B（同じ視覚エンコーダで LLM だけ医療向け）、組 B は MedGemma 27B と Gemma 3 27B（視覚エンコーダも医療向け）。「形態の情報は画像トークンにあるが答えに出ない」という読みについて、医療向けの学習を視覚側と LLM 側のどちらに入れると何が変わるかを分ける。詳細は事前登録 1 節。Qwen3.6（27B・35B-A3B）は本流には入れず、0013 のラベル当てにだけ足す。
 - その次の候補: MedGemma 4B（医用画像向けの視覚エンコーダ、利用規約に同意して入手）、Qwen3-VL-8B、InternVL3-8B、Quilt-LLaVA 7B。CPath-Omni は重み未公開、SlideChat は WSI 向けなので外す。
 - 閉じたモデル（Claude Opus・Gemini）は、一部のパッチで出力だけを取り、オープンモデルとの差を測る参照に使う（10 章）。
 
