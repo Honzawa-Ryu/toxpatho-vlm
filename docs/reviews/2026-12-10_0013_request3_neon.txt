@@ -1,0 +1,12 @@
+リポジトリ /home/benze/workspace/toxpatho-vlm（ブランチ mllm）の 0013 の追加変更を見てください。日本語で答えてください。
+差分は git diff 3a52bfb..ff53c4a です（コード 3 ファイル）。前回あなたが承認したのは 60ee03c..2949ab5 で、そのレビューは /home/benze/workspace/toxpatho-vlm/docs/reviews/2026-12-09_0013_neon_2.md です。
+経緯: 本番 17 モデルのうち InternVL3.5-38B（bf16 で約 77 GB）だけが、Grace（GB10、ジョブのメモリ 110 GB）で重みの読み込み中にメモリ不足で 2 回落ちた（ジョブ 29453・29509）。ほかの 16 モデルは全 272 枚で完了した（Lingshu-32B は 1 回 Preempt されて再投入で完了）。
+変更: InternVL3.5-38B だけ Andre（RTX A6000 48GB × 4、x86_64）の GPU 2 枚に device_map: auto で分けて載せる。
+- experiment.py: device_map を config から読む（既定は今までと同じ "cuda"）。入力は model.device へ。max_memory_gb は全 GPU の合計にする。
+- config.yml: internvl35_38b に node: andre と device_map: auto。
+- run_slurm.sh: PROJECT_ROOT・APPTAINER_BIND・HF_HUB_CACHE を投入時の環境変数で上書きできるようにした（既定は今までの filesrv02 のパス）。Andre の計算ノードからは filesrv02 が見えないので、Andre 側の作業ルート（/workspace/andre01/honzawa/01-toxpatho/toxpatho-vlm）、データ、HF キャッシュ（/workspace/andre01/honzawa/data/models/hf_hub）を使う。
+  投入予定: PROJECT_ROOT=/workspace/andre01/honzawa/01-toxpatho/toxpatho-vlm APPTAINER_BIND=/workspace/andre01/honzawa HF_HUB_CACHE=/workspace/andre01/honzawa/data/models/hf_hub HF_HUB_OFFLINE=0 MODEL=internvl35_38b sbatch -p large-andre01 --gres=gpu:2 --mem=120g --output=<Andre の logs> run_slurm.sh
+  Andre 側の tf5 の venv は x86_64 用に uv sync で作る（uv.lock は同じ）。
+少なくとも次を確かめてください: 計画にない簡略化、隠れた代替処理、データの漏れ、結果を見た後の判定の変更、ハードコードや外した確認、計画・設定・コードの食い違い。
+特に、GPU の種類（GB10 と A6000）とモデルの分割で、ほかのモデルと比べたときの公平さに問題が出ないか（貪欲法・bf16 は同じ）。既定の動作（ほかの 16 モデル）が変わらないか。
+コードについて「承認」「条件付き承認」「却下」で答えてください。
