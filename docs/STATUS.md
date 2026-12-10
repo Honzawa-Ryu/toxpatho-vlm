@@ -30,7 +30,8 @@
 
 | 0012 | Qwen3.5-9B・27B の取得と環境の確認（transformers 5.27 の別環境 env/tf5） | uv sync 29280（Grace）・29281（Creator）→ 29282（9B、Grace、取得）→ 29283（27B、Grace、取得）・29284（9B、Creator）。構造の確認と診断は --structure・--diagnose で別に回した | 完了（扱いは事前登録 1 節） |
 | 0004〜0006（Qwen3.5） | 9B（Creator）・27B（Grace）の抽出とヘッド | 9B: 0004 29320（完了、51 分。Yes と No の確率の合計の中央値は両指示文で 0.9998、0.9 未満 0%）、0005 29353、0006 の試し（層 16・fold 0）29321。27B: 0004 29322（x-large-grace、7 時間）、0006 の試し（層 32・5 fold）29323（29322 の後） | 実行中 |
-| 0006（9B 本番） | 層 0・8・16・24・32 × 5 fold、1 層 1 fold 1 ジョブ | 29385〜29389（層 0、完了）、29390〜29408（実行中と待ち） | 実行中 |
+| 0006（9B 本番） | 層 0・8・16・24・32 × 5 fold、1 層 1 fold 1 ジョブ | 29385〜29408 | 完了 |
+| 0009・0008（9B） | 5 fold の集計と RQ2 | 0009 29598（完了。RQ1: 単細胞壊死 N1 支持、核分裂像 N1〜N3 支持）、0008 29599（29598 の後） | 0009 完了。3 モデル比較のページ: https://claude.ai/artifact/TtT7DGWDJZ5jhjqnKeAcsP（experiments/0009_.../compare_models.py） |
 | 0013 | Bayer の専門家ラベル当て（patch-prototype-making 0045 と同じ 272 枚・同じ指示文）をローカルの MLLM 17 個で解き、閉じたモデルと比べる | 動作確認 29409〜29438。本番 29440〜29445（Creator、large-creator 64g）・29446〜29456（Grace、x-large-grace 110g 8 時間）。Neon 承認（docs/reviews/2026-12-09_0013_neon.md は条件付き、_neon_2.md で承認、対象 60ee03c..2949ab5） | 実行中 |
 
 中間報告のページ（非公開の Artifact、2026-12-09）: https://claude.ai/artifact/NwSzsm36L3i2zVcc9MTXFA
