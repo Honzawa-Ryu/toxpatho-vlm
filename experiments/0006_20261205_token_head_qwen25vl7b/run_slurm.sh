@@ -31,15 +31,15 @@
 # ⚠️ 注意: シェル上での for/while ループによる複数組み合わせ実行は推奨しない。
 #          下記の Array run / Seq run の使用を推奨。
 
-export PROJECT_ROOT="/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm"
+export PROJECT_ROOT="${PROJECT_ROOT:-/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm}"   # Andre では投入時に上書きする
 export EXP_NAME="0006_20261205_token_head_qwen25vl7b"
 
 # 共通の置き場（data/・toxpatho-uni の出力・HF キャッシュ）をコンテナに見せる。
 # 渡し忘れてもエラーにならず「0 件」に見えるだけなので、消さないこと。
-export APPTAINER_BIND="/workspace/filesrv02/honzawa"
+export APPTAINER_BIND="${APPTAINER_BIND:-/workspace/filesrv02/honzawa}"
 # 重みは共通の HF キャッシュから読む。初めて取得するジョブだけ HF_HUB_OFFLINE=0 にし、
 # 投入前に `source /workspace/filesrv02/honzawa/.workspace_rc` でトークンを渡す。
-export HF_HUB_CACHE="/workspace/filesrv02/honzawa/data/models/hf_hub"
+export HF_HUB_CACHE="${HF_HUB_CACHE:-/workspace/filesrv02/honzawa/data/models/hf_hub}"
 export HF_HUB_OFFLINE=1
 
 # =====================================================
@@ -69,7 +69,7 @@ PYTHON_PATH="${PROJECT_ROOT}/experiments/${EXP_NAME}/experiment.py"
 
 RUN_MODE="single"
 # 層と外側 fold は投入時に変える: sbatch --export=ALL,LAYER=14,FOLDS=0,1 run_slurm.sh（FOLDS が空なら config の値）
-RUN_COMMAND="python ${PYTHON_PATH} --layer ${LAYER:-14} --folds=${FOLDS:-} --model=${MODEL:-} --size=${SIZE:-0}"
+RUN_COMMAND="python ${PYTHON_PATH} --layer ${LAYER:-14} --folds=${FOLDS:-} --model=${MODEL:-} --size=${SIZE:-0} --device-map=${DEVICE_MAP:-cuda}"
 
 # =====================================================
 # Array run にしたい場合

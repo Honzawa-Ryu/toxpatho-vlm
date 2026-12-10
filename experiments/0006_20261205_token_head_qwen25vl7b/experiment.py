@@ -35,8 +35,13 @@ def main() -> None:
     ap.add_argument("--folds", default="", help="外側 fold をカンマ区切りで（空なら config の outer_folds_to_run）")
     ap.add_argument("--model", default="", help="config の alt_models の名前（空なら主の Qwen2.5-VL-7B）")
     ap.add_argument("--size", type=int, default=0, help="画像の大きさ（0 なら config の size）")
+    ap.add_argument("--device-map", default="cuda", help="cuda（既定、GPU 1 枚）か auto（27B を Andre の A6000 2 枚に分ける。2026-12-10）")
     args = ap.parse_args()
     config = yaml.safe_load(open(Path(__file__).parent / "config.yml"))
+    if os.environ.get("INPUT_DIR"):  # Andre: 計算ノードから filesrv02 が見えないので、同じ入力を写した置き場から読む（ファイル名は同じ。2026-12-10）
+        d = Path(os.environ["INPUT_DIR"])
+        config["patches"], config["patch_table"] = str(d / Path(config["patches"]).name), str(d / Path(config["patch_table"]).name)
+        config["folds"] = {k: str(d / Path(v).name) for k, v in config["folds"].items()}
     if args.folds:
         config["outer_folds_to_run"] = [int(f) for f in args.folds.split(",")]
     prefix = ""
@@ -68,8 +73,14 @@ def main() -> None:
     # --- 画像トークンの抽出（この層だけ）---
     t0 = time.time()
     model_dir = Path(snapshot_download(config["model_id"], revision=config["revision"]))
-    model = AutoModelForImageTextToText.from_pretrained(
-        model_dir, dtype=torch.bfloat16, attn_implementation="sdpa").to("cuda").eval()
+    if args.device_map == "cuda":
+        model = AutoModelForImageTextToText.from_pretrained(
+            model_dir, dtype=torch.bfloat16, attn_implementation="sdpa").to("cuda").eval()
+    else:
+        model = AutoModelForImageTextToText.from_pretrained(
+            model_dir, dtype=torch.bfloat16, attn_implementation="sdpa", device_map=args.device_map).eval()
+        assert all(str(v) not in ("cpu", "disk") for v in model.hf_device_map.values()), model.hf_device_map  # CPU に逃がさない
+        log.info(f"device_map {sorted(set(map(str, model.hf_device_map.values())))}")
     processor = AutoProcessor.from_pretrained(model_dir)
     text = processor.apply_chat_template([{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": config["neutral_prompt"]}]}],
                                          tokenize=False, add_generation_prompt=True, **config.get("chat_kwargs", {}))
@@ -78,12 +89,13 @@ def main() -> None:
     for b0 in range(0, N, bs):
         idx = np.arange(b0, min(b0 + bs, N))
         batch = [Image.fromarray(imgs[i]).resize((config["size"], config["size"]), Image.BICUBIC) for i in idx]
-        inp = processor(text=[text] * len(idx), images=batch, return_tensors="pt").to("cuda")
+        inp = processor(text=[text] * len(idx), images=batch, return_tensors="pt").to(model.device)
         with torch.inference_mode():
             out = model(**inp, output_hidden_states=True)
         pos = (inp["input_ids"][0] == model.config.image_token_id).nonzero()[:, 0]
         assert all(torch.equal((inp["input_ids"][j] == model.config.image_token_id).nonzero()[:, 0], pos) for j in range(len(idx)))
-        h = F.normalize(out.hidden_states[args.layer][:, pos].float(), dim=-1).half()
+        hs = out.hidden_states[args.layer]  # GPU 2 枚に分けたときは層によって置き場が違う
+        h = F.normalize(hs[:, pos.to(hs.device)].float(), dim=-1).half()
         if T is None:  # 抽出中は CPU に置き、モデルを消してから GPU に移す（9B を A6000 に載せるため。値は同じ）
             T = torch.empty((N, len(pos), h.shape[-1]), dtype=torch.float16)
         T[idx[0]:idx[-1] + 1] = h.cpu()
@@ -96,6 +108,7 @@ def main() -> None:
     T = T.to("cuda")
     n_tok = T.shape[1]
     log.info(f"tokens {tuple(T.shape)} in {time.time() - t0:.0f}s")
+    log.info(f"inputs {config['patches']} {config['patch_table']} {config['folds']}")
 
     tcols = sorted({f"touch__{label_col(l)}" for ls in config["targets"].values() for l in ls})
     PT = pd.read_parquet(config["patch_table"], columns=["slide_id", "patch_idx"] + tcols)
