@@ -31,15 +31,15 @@
 # ⚠️ 注意: シェル上での for/while ループによる複数組み合わせ実行は推奨しない。
 #          下記の Array run / Seq run の使用を推奨。
 
-export PROJECT_ROOT="/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm"
+export PROJECT_ROOT="${PROJECT_ROOT:-/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm}"   # Andre では投入時に上書きする
 export EXP_NAME="0013_20261209_bayer_label_survey_local"
 
 # 共通の置き場（data/・toxpatho-uni の出力・HF キャッシュ）をコンテナに見せる。
 # 渡し忘れてもエラーにならず「0 件」に見えるだけなので、消さないこと。
-export APPTAINER_BIND="/workspace/filesrv02/honzawa"
+export APPTAINER_BIND="${APPTAINER_BIND:-/workspace/filesrv02/honzawa}"
 # 重みは共通の HF キャッシュから読む。初めて取得するジョブだけ HF_HUB_OFFLINE=0 にし、
 # 投入前に `source /workspace/filesrv02/honzawa/.workspace_rc` でトークンを渡す。
-export HF_HUB_CACHE="/workspace/filesrv02/honzawa/data/models/hf_hub"
+export HF_HUB_CACHE="${HF_HUB_CACHE:-/workspace/filesrv02/honzawa/data/models/hf_hub}"
 export HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-1}   # 初回の取得は HF_HUB_OFFLINE=0 で投入する
 export VENV_FLAVOR=tf5                      # transformers 5 系の環境（env/tf5）
 export USE_HUB_KERNELS=NO                   # transformers 5 系は既定で HF Hub のカーネル（外から取る実行コード）を使う。全モデルを PyTorch の実装にそろえる

@@ -156,7 +156,7 @@ def main() -> None:
     res.update({"remote_code": trc, "builtin_processor": (not trc) and "builtin_processor" in m})
     arch = AutoConfig.from_pretrained(model_dir).architectures[0]
     t0 = time.time()
-    model = getattr(transformers, arch).from_pretrained(model_dir, dtype=torch.bfloat16, device_map="cuda").eval()
+    model = getattr(transformers, arch).from_pretrained(model_dir, dtype=torch.bfloat16, device_map=m.get("device_map", "cuda")).eval()
     res.update({"model_class": arch, "load_s": time.time() - t0})
     log.info(json.dumps(res, ensure_ascii=False))
 
@@ -166,7 +166,7 @@ def main() -> None:
         for k, it in enumerate(items.itertuples(index=False)):
             src = data / "img" / f"{it.rid}.jpg"
             image = Image.open(src).convert("RGB")
-            inputs = encode(processor, image, prompt, ck).to("cuda")
+            inputs = encode(processor, image, prompt, ck).to(model.device)
             inputs = {k_: (v.to(torch.bfloat16) if torch.is_floating_point(v) else v) for k_, v in inputs.items()}
             t1 = time.time()
             with torch.no_grad():
@@ -189,7 +189,7 @@ def main() -> None:
 
     res.update({"n_items": len(items), "n_fail": n_fail, "n_hit_max_new_tokens": n_max,
                 "median_sec": float(pd.Series(secs).median()), "total_s": float(sum(secs)),
-                "max_memory_gb": torch.cuda.max_memory_allocated() / 1e9})
+                "max_memory_gb": sum(torch.cuda.max_memory_allocated(i) for i in range(torch.cuda.device_count())) / 1e9})
     (run_dir / "results.json").write_text(json.dumps(res, indent=2, ensure_ascii=False))
     log.info(json.dumps(res, ensure_ascii=False))
     complete_run(run_dir)

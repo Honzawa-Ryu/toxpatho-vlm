@@ -44,7 +44,8 @@ models:
   gemma4_31b: {model_id: google/gemma-4-31B-it, revision: 842da3794eaa0b77d5f08bae87a17459d91ff475, group: general, node: grace, chat_kwargs: {enable_thinking: false}}
   gemma4_26b_a4b: {model_id: google/gemma-4-26B-A4B-it, revision: 4d7ae4984b7db7de8f8457170b3f1a419ee76d52, group: general, node: grace, chat_kwargs: {enable_thinking: false}}
   internvl35_8b: {model_id: OpenGVLab/InternVL3_5-8B-HF, revision: 741a7d03020411e666c6109218ab71e08151ef86, group: general, node: creator}
-  internvl35_38b: {model_id: OpenGVLab/InternVL3_5-38B-HF, revision: 7c830fc25e874f9a861087e3c70587f2b9b555f3, group: general, node: grace}
+  # InternVL3.5-38B は Grace（110 GB）で重みの読み込み中にメモリ不足で 2 回落ちた（29453・29509）。Andre の A6000 2 枚に分けて載せる（device_map: auto、2026-12-10）。
+  internvl35_38b: {model_id: OpenGVLab/InternVL3_5-38B-HF, revision: 7c830fc25e874f9a861087e3c70587f2b9b555f3, group: general, node: andre, device_map: auto}
   # Mistral-Small-3.2-24B は外した（2026-12-09 の動作確認 29378）: 公式の配布に HF の処理器の設定（preprocessor_config.json）が無く、AutoProcessor で読めない。
   # 第三者の再配布を使うと出どころが変わるので使わない。報告に「回せなかった」と書く。
   # 医療で追加学習したモデル
