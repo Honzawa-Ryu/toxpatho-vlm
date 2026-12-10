@@ -154,6 +154,12 @@ def main() -> None:
                  else builtin_processor(model_dir, m["builtin_processor"]) if "builtin_processor" in m
                  else AutoProcessor.from_pretrained(model_dir))
     res.update({"remote_code": trc, "builtin_processor": (not trc) and "builtin_processor" in m})
+    # 画像の前処理の上書き（MedGemma 2 を Gemma 4 と同じ視覚トークン数 280 で回す条件、2026-12-10）。無い属性は止める
+    for k_, v_ in m.get("image_processor", {}).items():
+        assert hasattr(processor.image_processor, k_), f"image_processor に {k_} が無い"
+        setattr(processor.image_processor, k_, v_)
+    res["image_processor_overrides"] = m.get("image_processor", {})
+    img_tok = getattr(processor, "image_token_id", None)
     arch = AutoConfig.from_pretrained(model_dir).architectures[0]
     t0 = time.time()
     model = getattr(transformers, arch).from_pretrained(model_dir, dtype=torch.bfloat16, device_map=m.get("device_map", "cuda")).eval()
@@ -179,6 +185,7 @@ def main() -> None:
             rec = {"rid": it.rid, "model": f"local:{args.model}", "cli_version": f"transformers {transformers.__version__}",
                    "prompt_sha": prompt_sha, "image_sha": hashlib.sha256(src.read_bytes()).hexdigest()[:16],
                    "attempt": 1, "sec": round(sec, 1), "n_input_tokens": int(inputs["input_ids"].shape[1]), "n_new_tokens": n_new,
+                   "n_image_tokens": None if img_tok is None else int((inputs["input_ids"] == img_tok).sum()),
                    "hit_max_new_tokens": n_new >= config["max_new_tokens"], "raw": text[-4000:], "err": "", "parsed": j}
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             f.flush()

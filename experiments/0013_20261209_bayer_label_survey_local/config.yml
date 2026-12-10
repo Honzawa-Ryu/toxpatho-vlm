@@ -52,5 +52,14 @@ models:
   lingshu_7b: {model_id: lingshu-medical-mllm/Lingshu-7B, revision: b98aecd41dfd9d7545a6b8e2f4743ae8471bd7a9, group: medical, base: qwen25vl_7b, node: creator}
   lingshu_32b: {model_id: lingshu-medical-mllm/Lingshu-32B, revision: 36b98277cacb60db86f34b75ce0540b1ea35183c, group: medical, base: qwen25vl_32b, node: grace}
   # 利用条件への同意が要る（HF で本人が同意したら回す。同意が無ければ回さず、その旨を報告に書く）
-  medgemma_27b: {model_id: google/medgemma-27b-it, revision: 2d3e00ea38b50018bf5dd3aa1009457cd2d5a48f, group: medical, node: grace}
+  medgemma_27b: {model_id: google/medgemma-27b-it, revision: 2d3e00ea38b50018bf5dd3aa1009457cd2d5a48f, group: medical, base: gemma3_27b, node: grace}
   medgemma2_26b_a4b: {model_id: google/medgemma-2-26B-A4B-it, revision: 7b3cfd24a9016d61812993108993b225c840f38e, group: medical, base: gemma4_26b_a4b, node: grace, chat_kwargs: {enable_thinking: false}}
+  # 2026-12-10 追加（事前登録 1 節の Gemma 系 2 組、API の Neon の承認 docs/reviews/2026-12-10_gemma_neon-api_2.md）。
+  # MedGemma 2 の処理器の既定は視覚トークン 1120、Gemma 4 26B-A4B は 280。上の medgemma2_26b_a4b は既定のまま（1120）回したので、
+  # 280 にそろえた条件を別のキーで足す（base は同じ Gemma 4 26B-A4B）。
+  medgemma2_26b_a4b__mst280: {model_id: google/medgemma-2-26B-A4B-it, revision: 7b3cfd24a9016d61812993108993b225c840f38e, group: medical, base: gemma4_26b_a4b, node: grace, chat_kwargs: {enable_thinking: false}, image_processor: {max_soft_tokens: 280}}
+  # MedGemma 27B の元のモデル（利用規約に本人が同意、2026-12-10）。思考モードは無い
+  gemma3_27b: {model_id: google/gemma-3-27b-it, revision: 005ad3404e59d6023443cb575daa05336842228a, group: general, node: grace}
+  # Qwen3.5 の改訂版（2026-04）。本流には入れず 0013 だけ
+  qwen36_27b: {model_id: Qwen/Qwen3.6-27B, revision: 1cda14dd71a3f47115850eb790f416f165da1cb5, group: general, node: grace, chat_kwargs: {enable_thinking: false}}
+  qwen36_35b_a3b: {model_id: Qwen/Qwen3.6-35B-A3B, revision: 345d467b117d1fd5eda9b879a5988de9ae5f47a7, group: general, node: grace, chat_kwargs: {enable_thinking: false}}
