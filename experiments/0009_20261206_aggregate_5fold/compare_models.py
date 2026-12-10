@@ -157,6 +157,47 @@ def overview():
     h.append(f'<tr class="dim"><td>参考：UNI2-h</td><td></td><td></td><td class="num">{u[0]:.3f}</td><td class="num">{ur[0]:.3f}</td><td></td><td></td><td class="num">{u[1]:.3f}</td><td class="num">{ur[1]:.3f}</td><td></td></tr></table>')
     return "".join(h)
 
+
+# 0013 の全モデル（ローカル 17 と 0045 の閉じたモデル）を macro recall の順に横棒で並べる
+NAME13 = {"qwen25vl_7b": "Qwen2.5-VL-7B", "patho_r1_7b": "Patho-R1-7B", "qwen35_9b": "Qwen3.5-9B", "qwen35_27b": "Qwen3.5-27B",
+          "medgemma2_26b_a4b": "MedGemma 2 26B-A4B", "medgemma_27b": "MedGemma 27B", "lingshu_7b": "Lingshu-7B", "lingshu_32b": "Lingshu-32B",
+          "qwen35_35b_a3b": "Qwen3.5-35B-A3B", "qwen3vl_32b": "Qwen3-VL-32B", "qwen3vl_8b": "Qwen3-VL-8B", "qwen25vl_32b": "Qwen2.5-VL-32B",
+          "gemma4_31b": "Gemma 4 31B", "gemma4_26b_a4b": "Gemma 4 26B-A4B", "qwen4_35b_a3b_fp8": "Qwen4-35B-A3B (FP8)",
+          "internvl35_38b": "InternVL3.5-38B", "internvl35_8b": "InternVL3.5-8B"}
+MAIN13 = {"qwen25vl_7b", "patho_r1_7b", "qwen35_9b", "qwen35_27b"}
+G13 = [("閉じたモデル（0045）", "#9c9c9c"), ("ローカル・汎用", "#257de0"), ("ローカル・医療／病理向け", "#f47230")]
+def load13():
+    z = pd.read_csv(outs / "0013_20261209_bayer_label_survey_local" / "analysis" / "summary.csv").sort_values("macro_recall", ascending=False)
+    def lab(r):
+        src, key = r.model.split(":", 1)
+        if src == "local": return NAME13.get(key, key) + (" ★" if key in MAIN13 else "")
+        return {"agy": "", "claude": "Claude ", "codex": ""}[src] + key.replace("-medium", "")
+    def grp(r):
+        if not r.model.startswith("local:"): return 0
+        return 2 if r.group in ("medical", "pathology") else 1
+    z["label"] = z.apply(lab, axis=1); z["g"] = z.apply(grp, axis=1)
+    return z
+def fig13():
+    z = load13(); rh = 19; x0, w, top = 210, 450, 20; H = top + rh * len(z) + 34
+    g = [f'<svg viewBox="0 0 720 {H}" role="img">']
+    for t in (0, .2, .4, .6, .8, 1):
+        x = x0 + t * w
+        g.append(f'<line x1="{x:.1f}" y1="{top-4}" x2="{x:.1f}" y2="{top+rh*len(z)}" class="{"zero" if t == 0 else "grid"}"/><text x="{x:.1f}" y="{top+rh*len(z)+16}" class="tick" text-anchor="middle">{t:.1f}</text>')
+    for i, r in enumerate(z.itertuples()):
+        y = top + i * rh; c = G13[r.g][1]
+        g.append(f'<text x="{x0-8}" y="{y+13}" class="lab" text-anchor="end"{" font-weight=\"bold\"" if r.label.endswith("★") else ""}>{esc(r.label)}</text>')
+        g.append(f'<rect x="{x0}" y="{y+3}" width="{max(r.macro_recall*w,0.5):.1f}" height="{rh-6}" rx="3" fill="{c}"><title>{esc(r.label)}: {r.macro_recall:.3f}（95% 区間 {r.ci_low:.3f}〜{r.ci_high:.3f}、形式の失敗 {r.fail:.1%}）</title></rect>')
+        a, b = x0 + r.ci_low * w, x0 + r.ci_high * w
+        g.append(f'<line x1="{a:.1f}" y1="{y+rh/2:.1f}" x2="{b:.1f}" y2="{y+rh/2:.1f}" class="ci"/>')
+        g.append(f'<text x="{b+6:.1f}" y="{y+13}" class="val">{r.macro_recall:.3f}{"（形式の失敗 " + format(r.fail, ".0%") + "）" if r.fail >= 0.05 else ""}</text>')
+    g.append(f'<text x="{x0+w/2}" y="{H-2}" class="tick" text-anchor="middle">macro recall（10 ラベル、272 パッチ）</text></svg>')
+    return "".join(g)
+def table13():
+    z = load13()
+    rows = "".join(f'<tr><td>{esc(r.label)}</td><td>{G13[r.g][0]}</td><td class="num">{r.macro_recall:.3f}</td><td class="num">{r.ci_low:.3f}〜{r.ci_high:.3f}</td><td class="num">{r.recall__mitosis:.2f}</td><td class="num">{r.recall__single_cell_necrosis:.2f}</td><td class="num">{r.mean_n_present:.1f}</td><td class="num">{r.fail:.1%}</td></tr>' for r in z.itertuples())
+    return '<table><tr><th>モデル</th><th>種類</th><th class="num">macro recall</th><th class="num">95% 区間</th><th class="num">核分裂像 recall</th><th class="num">単細胞壊死 recall</th><th class="num">「ある」と答えたラベル数（平均）</th><th class="num">形式の失敗</th></tr>' + rows + "</table>"
+key13 = "".join(f'<span><i style="background:{c}"></i>{n}</span>' for n, c in G13)
+
 key = "".join(f'<span><i style="background:{c}"></i>{n}</span>' for _, n, c, _ in M)
 def table():
     rows = []
@@ -184,7 +225,7 @@ table{{border-collapse:collapse;width:100%;font-size:.85rem}} td,th{{padding:.25
 details{{margin-top:.6rem}} ul{{padding-left:1.2rem}}
 </style></head><body>
 <h1>モデル比較：内部表現は回答より所見を知っているか</h1>
-<p class="sub">toxpatho-vlm の 0005・0008・0009・0013 を、いま出ている分だけモデルで並べた（2026-12-10）。AUROC は同じ WSI の中の値（WSI → 化合物の順に平均、外側 5 fold）、負例は N1（実質）、学習の負例は plain。<b>Qwen3.5-27B は画像トークンの処理（0006）が grace01 で進行中</b>で、回答スコアとプローブ (a)（0005）と 0013 だけ入っている。</p>
+<p class="sub">toxpatho-vlm の 0005・0008・0009・0013 を、いま出ている分だけモデルで並べた（0013 は全モデルを 5 節に）（2026-12-10）。AUROC は同じ WSI の中の値（WSI → 化合物の順に平均、外側 5 fold）、負例は N1（実質）、学習の負例は plain。<b>Qwen3.5-27B は画像トークンの処理（0006）が grace01 で進行中</b>で、回答スコアとプローブ (a)（0005）と 0013 だけ入っている。</p>
 <div class="key">{key}<span><i style="background:#9c9c9c"></i>UNI2-h（病理の基盤モデル、参考）</span></div>
 
 <h2>0. 概観</h2>
@@ -212,6 +253,19 @@ details{{margin-top:.6rem}} ul{{padding-left:1.2rem}}
 <h2>4. RQ2：スコア最大のトークンは所見の場所に当たるか（plain）</h2>
 <p>正例のパッチで、画像トークンのヘッドのスコアがいちばん高いトークンが、専門家のポリゴンの上に来た割合。偶然の水準は、組織の上のトークンを無作為に選んだときの当たりの割合。3 モデルとも偶然を大きく上回る。Qwen3.5-9B が高く、単細胞壊死では差が開く。</p>
 <h3>核分裂像</h3>{fig4("mitosis")}<h3>単細胞壊死</h3>{fig4("single_cell_necrosis")}
+
+
+<h2>5. Bayer のラベル当て（0013）：全モデル</h2>
+<p>パッチ 1 枚を見せ、10 個のラベル（壊死、炎症細胞浸潤、核分裂像、単細胞壊死など）のどれがあるかを答えさせた。値は 10 ラベルの recall の平均（macro recall）、横線は 95% 区間。答えの形式が壊れたものは誤りとして数える（事前に決めた規則）。★ は上の 0〜4 節の本流で使っているモデル。閉じたモデルは patch-prototype-making の 0045 の結果。</p>
+<div class="key">{key13}</div>
+{fig13()}
+<ul>
+<li>ローカルでいちばん高いのは MedGemma 2 26B-A4B（0.609）で、Claude Sonnet・Haiku と同じくらい。閉じたモデルの上位（Gemini 4 Neon 0.766）とはまだ差がある。</li>
+<li>本流の 4 モデルでは Qwen3.5-9B（0.572）がいちばん高い。27B（0.442）は 9B より低く、上の 0〜1 節の回答スコア・プローブ（27B のほうが高い）とは向きが逆。</li>
+<li>Patho-R1-7B（0.000）と Gemini 4 Hydrogen（0.003）は、答えの形式をほぼ守れなかったためで、所見が分からないという意味ではない。</li>
+<li>recall だけを見ているので、同じ答えを繰り返しても上がる。Lingshu-7B は 272 枚中 269 枚で単細胞壊死を「ある」と答えており、単細胞壊死の recall 1.00 はそのため。表の「「ある」と答えたラベル数」も合わせて見る。</li>
+</ul>
+<details><summary>表で見る（核分裂像・単細胞壊死の recall を含む。各ラベルの正例は 30 枚前後）</summary>{table13()}</details>
 
 <h2>読み方の注意</h2>
 <ul>
