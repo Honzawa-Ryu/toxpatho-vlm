@@ -56,7 +56,7 @@ USE_LOCAL_SSD_OUTPUT=1
 # python path
 # =====================================================
 
-PYTHON_PATH="${PROJECT_ROOT}/experiments/${EXP_NAME}/experiment.py"
+PYTHON_PATH="${PROJECT_ROOT}/experiments/${EXP_NAME}/${SCRIPT:-experiment.py}"
 
 # =====================================================
 # Single run（デフォルト）
@@ -69,7 +69,8 @@ PYTHON_PATH="${PROJECT_ROOT}/experiments/${EXP_NAME}/experiment.py"
 
 RUN_MODE="single"
 # 画像の大きさは投入時に変えられる: sbatch --export=ALL,SIZE=252 run_slurm.sh（既定は主の 504）
-RUN_COMMAND="python ${PYTHON_PATH} --size ${SIZE:-504} --model=${MODEL:-}"
+# 2026-12-11: EXTRA_ARGS（--format・--max-soft-tokens・--part）を足せる。分けた出力をつなぐときは SCRIPT=merge_parts.py SCRIPT_ARGS=<変種名>
+RUN_COMMAND="python ${PYTHON_PATH} ${SCRIPT_ARGS:---size ${SIZE:-504} --model=${MODEL:-} ${EXTRA_ARGS:-}}"
 
 # =====================================================
 # Array run にしたい場合

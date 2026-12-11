@@ -1,0 +1,56 @@
+"""0004 を --part k/n で分けて流した出力を 1 つの変種につなぐ（MedGemma 2 の 1120 が Grace の 12 時間に収まらないため、2026-12-11）。
+使い方: python merge_parts.py <変種名>（例 medgemma2_26b_a4b__size504__mst1120）。<変種名>__part<k>of<n> がすべて完了していることを確かめてからつなぐ。
+つないだ結果は、分けずに流したときと同じ形（行の順は 0010 の patches.parquet と同じ）。"""
+import json
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+
+def main() -> None:
+    project_root = Path(os.environ["PROJECT_ROOT"])
+    sys.path.insert(0, str(project_root))
+    from lib.output_utils import complete_run, get_run_dir, write_run_metadata
+
+    variant = sys.argv[1]
+    exp_out = project_root / "outputs" / Path(__file__).parent.name
+    parts = sorted(exp_out.glob(f"{variant}__part*of*"), key=lambda d: int(d.name.split("__part")[1].split("of")[0]))
+    n = int(parts[0].name.split("of")[-1])
+    assert len(parts) == n and all(d.name.endswith(f"of{n}") for d in parts), [d.name for d in parts]
+    for d in parts:
+        assert json.loads((d / "completion.json").read_text())["status"] == "completed", d
+    R = [json.loads((d / "results.json").read_text()) for d in parts]
+    assert [r["rows"][0] for r in R] == [0] + [r["rows"][1] for r in R[:-1]], "行の範囲が連続していない"
+
+    run_dir = Path(get_run_dir(project_root, __file__, variant))
+    write_run_metadata(run_dir, exp_name=Path(__file__).parent.name, variant_key=variant, merged_from=[d.name for d in parts])
+    pd.concat([pd.read_parquet(d / "index.parquet") for d in parts], ignore_index=True).to_parquet(run_dir / "index.parquet", index=False)
+    A = pd.concat([pd.read_parquet(d / "answer_scores.parquet") for d in parts], ignore_index=True)
+    A.to_parquet(run_dir / "answer_scores.parquet", index=False)
+    for f in sorted(p.name for p in parts[0].glob("*.npy")):
+        arrs = [np.load(d / f, mmap_mode="r") for d in parts]
+        out = np.lib.format.open_memmap(run_dir / f, mode="w+", dtype=arrs[0].dtype, shape=(sum(len(a) for a in arrs),) + arrs[0].shape[1:])
+        i = 0
+        for a in arrs:
+            out[i:i + len(a)] = a
+            i += len(a)
+        out.flush()
+    res = {k: v for k, v in R[0].items() if k not in ("rows", "part", "elapsed_s", "n_patches", "yes_no_mass_median", "yes_no_mass_lt_0.9", "frac_answer_yes")}
+    for k in ("n_image_tokens", "format_suffix", "image_processor", "batch_size", "image_mean_from", "revision"):
+        assert all(r.get(k) == R[0].get(k) for r in R), k
+    res.update({"merged_from": [d.name for d in parts], "n_patches": len(A) // A.prompt.nunique(),
+                "elapsed_s": sum(r["elapsed_s"] for r in R),
+                "yes_no_mass_median": A.groupby("prompt")["yes_no_mass"].median().astype(float).to_dict(),
+                "yes_no_mass_lt_0.9": A.groupby("prompt")["yes_no_mass"].apply(lambda x: float((x < 0.9).mean())).to_dict(),
+                "frac_answer_yes": A.groupby("prompt")["score"].apply(lambda x: float((x > 0).mean())).to_dict()})
+    assert A.groupby("prompt")["row"].apply(lambda x: (np.sort(x.values) == np.arange(len(x))).all()).all(), "行が欠けているか重複している"
+    (run_dir / "results.json").write_text(json.dumps(res, indent=2, ensure_ascii=False))
+    print(json.dumps(res, ensure_ascii=False))
+    complete_run(run_dir)
+
+
+if __name__ == "__main__":
+    main()
