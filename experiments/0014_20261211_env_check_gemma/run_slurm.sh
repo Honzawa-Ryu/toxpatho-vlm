@@ -58,7 +58,7 @@ USE_LOCAL_SSD_OUTPUT=1
 # python path
 # =====================================================
 
-PYTHON_PATH="${PROJECT_ROOT}/experiments/${EXP_NAME}/experiment.py"
+PYTHON_PATH="${PROJECT_ROOT}/experiments/${EXP_NAME}/${SCRIPT:-experiment.py}"   # 診断は SCRIPT=diag_invariance.py
 
 # =====================================================
 # Single run（デフォルト）
