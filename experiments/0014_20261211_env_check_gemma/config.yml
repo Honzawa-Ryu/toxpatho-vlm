@@ -1,0 +1,28 @@
+# 0014 Gemma 系 4 モデル（MedGemma 2 26B-A4B・Gemma 4 26B-A4B・MedGemma 27B・Gemma 3 27B）の環境の確認。学習・評価はしない。
+# 結果は判定に使わない。holdout は読まない（0002 の dev の 256 px 画像だけ）。事前登録 1 節「比較の 5〜8 番目」の確認に当たる。
+# モデルの id・revision・chat_kwargs・image_processor は 0004 の config.yml の alt_models を読む（0012 と同じ）。
+# 確かめること（通過の基準は事前登録 1 節。0012 と同じ）:
+#   (a) 候補トークン: expected_yes・expected_no の各文字列が 1 トークンになる id を語彙から引く。1 対 1 で無いものは記録して除く
+#   (b) 思考モードを切ったときの Yes と No の確率の合計（指示文ごとの中央値 0.9 以上。0.9 未満の割合も記録）と、答えの位置の上位トークン
+#   (c) 画像トークンの数・格子の形・処理器が拡大した後の画像の大きさ、1 トークンが元の 256 px の画像の何 px に当たるか
+#   (d) 指示文を変えても画像トークンの状態が変わらない（層 0・1/4・1/2・3/4・最後。トークンごとの余弦類似度の最小 0.999 以上）
+#   (e) 並び: 7 か所の黒い正方形で、(1) 視覚エンコーダの局所的な出力（Gemma 3 は 14 px の畳み込み、Gemma 4 は 16 px の patch_embedder）を
+#       トークンにまとめる単位で足すと 7 か所すべて行優先の位置に一致、(2) 層 0 で対角から外れた点を 2 つ以上含む 4 か所以上が 1 位、7 か所すべて 0 始まりの順位 10 以内
+#   (f) 1 パッチ 1 指示文あたりの時間、GPU の最大メモリ、層の数と次元
+#   (g) Gemma 4 系だけ: 視覚トークンの上限 1120（感度の確認の条件）での画像トークンの数と格子（処理器だけで数える）
+seed: 0
+models_from: experiments/0004_20261205_extract_pooled_qwen25vl7b/config.yml
+images_256: outputs/0002_20261205_audit_patch_set/default/patches_256_uint8.npy
+n_patches: 64            # 全 9,710 枚から等間隔に取る（0012 と同じ）
+size: 504
+batch_size: 8
+n_structure_patches: 8   # (d) に使うパッチの数（0012 と同じ）
+top_k: 10                # (b) で記録する答えの位置の上位トークンの数
+# (e) の正方形の位置（行, 列）。0012 の --diagnose と同じ 7 か所（16×16 の格子のとき。格子が違えば止める）
+order_squares: [[0, 0], [0, 15], [15, 0], [8, 5], [15, 15], [3, 11], [12, 4]]
+order_rank_max: 10
+order_min_top1: 4
+order_min_top1_offdiag: 2
+sensitivity_max_soft_tokens: 1120
+expected_yes: ["Yes", "yes", "YES", " Yes", " yes"]
+expected_no: ["No", "no", "NO", " No", " no"]

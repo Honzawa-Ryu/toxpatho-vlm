@@ -16,6 +16,14 @@ alt_models:
   # 思考モードが既定でオンなので切る（生成の頭に空の <think></think> が入り、次のトークンが答えになる）。504 px は処理器の中で 512 px（32 px × 16×16 トークン）になる。
   qwen35_9b: {model_id: Qwen/Qwen3.5-9B, revision: c202236235762e1c871ad0ccb60c8ee5ba337b9a, yes_ids: [9175, 9405, 13602, 7179, 9542], no_ids: [2665, 2083, 8725, 2233, 874], chat_kwargs: {enable_thinking: false}}
   qwen35_27b: {model_id: Qwen/Qwen3.5-27B, revision: 81a287ca484a5e71148f5beb7f367bb5286d70f9, yes_ids: [9175, 9405, 13602, 7179, 9542], no_ids: [2665, 2083, 8725, 2233, 874], chat_kwargs: {enable_thinking: false}}
+  # Gemma 系 2 組（2026-12-11 追加。事前登録 1 節の比較の 5〜8 番目、事後に足した群）。transformers 5 系（VENV_FLAVOR=tf5）。
+  # 候補トークンの id（yes_ids・no_ids）は 0014 の環境の確認で語彙から引いてから足す（まだ 0004 以降では回せない）。
+  # Gemma 4 系は視覚トークン数の上限 max_soft_tokens を組の 2 モデルで 280 にそろえる（MedGemma 2 の処理器の既定は 1120）。
+  # Gemma 3 系は処理器が 896 px に固定し 16×16 = 256 トークン。思考モードは無い。
+  medgemma2_26b_a4b: {model_id: google/medgemma-2-26B-A4B-it, revision: 7b3cfd24a9016d61812993108993b225c840f38e, chat_kwargs: {enable_thinking: false}, image_processor: {max_soft_tokens: 280}}
+  gemma4_26b_a4b: {model_id: google/gemma-4-26B-A4B-it, revision: 4d7ae4984b7db7de8f8457170b3f1a419ee76d52, chat_kwargs: {enable_thinking: false}, image_processor: {max_soft_tokens: 280}}
+  medgemma_27b: {model_id: google/medgemma-27b-it, revision: 2d3e00ea38b50018bf5dd3aa1009457cd2d5a48f}
+  gemma3_27b: {model_id: google/gemma-3-27b-it, revision: 005ad3404e59d6023443cb575daa05336842228a}
 patches: /workspace/filesrv02/honzawa/toxpatho-uni/outputs/0010_20261130_probe_patch_set_all_labels/default/patches.parquet
 images_256: outputs/0002_20261205_audit_patch_set/default/patches_256_uint8.npy   # PROJECT_ROOT からの相対
 prompts:
