@@ -23,11 +23,16 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, help="0004 の alt_models の名前（medgemma2_26b_a4b / gemma4_26b_a4b / medgemma_27b / gemma3_27b）")
     ap.add_argument("--limit", type=int, default=0, help="動作確認用に (b) のパッチ数を減らす（0 = config の n_patches）")
+    ap.add_argument("--max-soft-tokens", type=int, default=0,
+                    help="Gemma 4 系の視覚トークンの上限を上書きして (b) だけ測る（MedGemma 2 の 1120。0004・0005 の主の条件）")
     args = ap.parse_args()
     config = yaml.safe_load(open(Path(__file__).parent / "config.yml"))
     c4 = yaml.safe_load(open(project_root / config["models_from"]))
     m = c4["alt_models"][args.model]
-    variant_key = f"{args.model}__{platform.machine()}" + (f"__smoke{args.limit}" if args.limit else "")
+    if args.max_soft_tokens:
+        m = {**m, "image_processor": {**m.get("image_processor", {}), "max_soft_tokens": args.max_soft_tokens}}
+    variant_key = (f"{args.model}__{platform.machine()}" + (f"__mst{args.max_soft_tokens}" if args.max_soft_tokens else "")
+                   + (f"__smoke{args.limit}" if args.limit else ""))
     run_dir = Path(get_run_dir(project_root, __file__, variant_key, output_root=os.environ.get("OUTPUT_ROOT")))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(sys.stdout), logging.FileHandler(run_dir / "experiment.log")])
@@ -122,26 +127,28 @@ def main() -> None:
         info["token_px_in_256"] = 256 / info["token_grid_hw"][1]
         return info
 
-    # (b)(f) 本体: 64 パッチ × 2 指示文
+    # (b)(f) 本体: 64 パッチ × 2 指示文 × 書式の指示の有無。MoE のモデルは 1 パッチずつ流す
+    bs = 1 if m.get("moe") else config["batch_size"]
+    res["batch_size"] = bs
     rows_idx = np.linspace(0, len(imgs) - 1, config["n_patches"]).round().astype(int)
     if args.limit:
         rows_idx = rows_idx[:args.limit]
     torch.cuda.reset_peak_memory_stats()
     rows, tops, t_fw = [], [], 0.0
     res["prompt_tail"] = chat(prompts["mitosis"], **ck)[-120:]
-    for b0 in range(0, len(rows_idx), config["batch_size"]):
-        idx = rows_idx[b0:b0 + config["batch_size"]]
+    for b0 in range(0, len(rows_idx), bs):
+        idx = rows_idx[b0:b0 + bs]
         batch = [load(i) for i in idx]
-        for p in ("mitosis", "single_cell_necrosis"):
-            # 思考モードの既定でも 1 バッチだけ見る（Gemma 3 系は思考モードが無いので回さない）
-            for thinking in ((False, True) if (b0 == 0 and ck) else (False,)):
-                inp = encode(prompts[p], batch, **({} if thinking else ck))
+        for p, fmt in [(p, f) for p in ("mitosis", "single_cell_necrosis") for f in (False, True)]:
+            # 思考モードの既定でも最初のバッチだけ見る（書式の指示なし。Gemma 3 系は思考モードが無いので回さない）
+            for thinking in ((False, True) if (b0 == 0 and ck and not fmt) else (False,)):
+                inp = encode(prompts[p] + (config["format_suffix"] if fmt else ""), batch, **({} if thinking else ck))
                 torch.cuda.synchronize(); t1 = time.time()
                 with torch.inference_mode():
                     out = model(**inp, output_hidden_states=not thinking)
                 torch.cuda.synchronize()
                 s, ms, lp = answer(out.logits[:, -1])
-                rows += [{"row": int(i), "prompt": p, "thinking_default": thinking, "score": float(a), "yes_no_mass": float(c)}
+                rows += [{"row": int(i), "prompt": p, "format": fmt, "thinking_default": thinking, "score": float(a), "yes_no_mass": float(c)}
                          for i, a, c in zip(idx, s, ms)]
                 if thinking:
                     continue
@@ -149,8 +156,8 @@ def main() -> None:
                 top = torch.topk(lp.exp(), config["top_k"], dim=-1)
                 for j, i in enumerate(idx):
                     for r, (v, t) in enumerate(zip(top.values[j].tolist(), top.indices[j].tolist())):
-                        tops.append({"row": int(i), "prompt": p, "rank": r, "token_id": t, "token": tok.decode([t]), "prob": v})
-                if b0 == 0:
+                        tops.append({"row": int(i), "prompt": p, "format": fmt, "rank": r, "token_id": t, "token": tok.decode([t]), "prob": v})
+                if b0 == 0 and not fmt:
                     res.update(grid_of(inp))
                     res["n_hidden_states"] = len(out.hidden_states)
                     res["hidden_shape"] = list(out.hidden_states[-1].shape)
@@ -166,19 +173,33 @@ def main() -> None:
     A.to_csv(run_dir / "per_patch.csv", index=False)
     T = pd.DataFrame(tops)
     T.to_csv(run_dir / "top_tokens.csv", index=False)
+    A["key"] = A.prompt + np.where(A.format, "|format", "")
+    T["key"] = T.prompt + np.where(T.format, "|format", "")
     main_ = A[~A.thinking_default]
-    agg = (T.groupby(["prompt", "token"])["prob"].sum() / len(rows_idx)).rename("mean_prob").reset_index()
-    res.update({"no_image": no_image, "sec_per_patch_per_prompt": t_fw / (2 * len(rows_idx)),
+    agg = (T.groupby(["key", "token"])["prob"].sum() / len(rows_idx)).rename("mean_prob").reset_index()
+    g_ = main_.groupby("key")
+    med = g_["yes_no_mass"].median()
+    # 書式の指示を足すかどうか（事前登録 1 節）: 足さない形の中央値がどちらかの指示文で 0.9 未満なら両方に足す。
+    # 足した後の中央値が足す前より下がった指示文では、足さない形を主のままにする
+    plain = {p: float(med[p]) for p in ("mitosis", "single_cell_necrosis")}
+    fmt = {p: float(med[p + "|format"]) for p in plain}
+    add = min(plain.values()) < 0.9
+    res.update({"no_image": no_image, "sec_per_patch_per_prompt": t_fw / (4 * len(rows_idx)),
                 "peak_mem_gb": torch.cuda.max_memory_allocated() / 2**30,
-                "yes_no_mass_median": main_.groupby("prompt")["yes_no_mass"].median().to_dict(),
-                "yes_no_mass_min": main_.groupby("prompt")["yes_no_mass"].min().to_dict(),
-                "yes_no_mass_frac_below_0.9": main_.groupby("prompt")["yes_no_mass"].apply(lambda x: float((x < 0.9).mean())).to_dict(),
-                "frac_yes": main_.groupby("prompt")["score"].apply(lambda x: float((x > 0).mean())).to_dict(),
-                "score_std": main_.groupby("prompt")["score"].std().to_dict(),
+                "yes_no_mass_median": med.to_dict(),
+                "yes_no_mass_min": g_["yes_no_mass"].min().to_dict(),
+                "yes_no_mass_frac_below_0.9": g_["yes_no_mass"].apply(lambda x: float((x < 0.9).mean())).to_dict(),
+                "frac_yes": g_["score"].apply(lambda x: float((x > 0).mean())).to_dict(),
+                "score_std": g_["score"].std().to_dict(),
                 "thinking_default_mass_median": A[A.thinking_default].groupby("prompt")["yes_no_mass"].median().to_dict(),
-                "top_tokens_mean_prob": {p: d.sort_values("mean_prob", ascending=False).head(config["top_k"]).set_index("token")["mean_prob"].round(4).to_dict()
-                                         for p, d in agg.groupby("prompt")}})
+                "format_rule": {"add_format": add, "main_uses_format": {p: bool(add and fmt[p] >= plain[p]) for p in plain},
+                                "median_plain": plain, "median_format": fmt},
+                "top_tokens_mean_prob": {k: d.sort_values("mean_prob", ascending=False).head(config["top_k"]).set_index("token")["mean_prob"].round(4).to_dict()
+                                         for k, d in agg.groupby("key")}})
     save(run_dir, res, log)
+    if args.max_soft_tokens:  # 上限を上書きしたときは (b) だけ（格子が 16×16 でないので (d)(e) は 280 で見る）
+        complete_run(run_dir)
+        return
 
     # (d) 指示文を変えても画像トークンの状態が変わらない
     n = tc.num_hidden_layers
@@ -268,7 +289,7 @@ def main() -> None:
         processor.image_processor.max_soft_tokens = keep
 
     res["pass"] = {"candidates_all_used": res["n_excluded_candidates"] == 0,
-                   "yes_no_mass_median_ge_0.9": all(v >= 0.9 for v in res["yes_no_mass_median"].values()),
+                   "yes_no_mass_median_ge_0.9_main": all((fmt if res["format_rule"]["main_uses_format"][p] else plain)[p] >= 0.9 for p in plain),
                    "prompt_invariant": res["prompt_invariant"], "order": res["order_pass"]}
     save(run_dir, res, log)
     complete_run(run_dir)

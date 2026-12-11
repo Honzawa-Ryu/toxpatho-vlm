@@ -24,5 +24,7 @@ order_rank_max: 10
 order_min_top1: 4
 order_min_top1_offdiag: 2
 sensitivity_max_soft_tokens: 1120
+# 書式の指示（事前登録 1 節、2026-12-11）。質問の後ろに足す。(b) で足さない形と足した形の両方の確率の合計を測る
+format_suffix: " Respond with only one word: Yes or No."
 expected_yes: ["Yes", "yes", "YES", " Yes", " yes"]
 expected_no: ["No", "no", "NO", " No", " no"]
