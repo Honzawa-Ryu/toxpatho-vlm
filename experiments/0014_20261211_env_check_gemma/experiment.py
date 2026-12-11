@@ -92,7 +92,9 @@ def main() -> None:
 
     def encode(prompt, images, **kw):
         # 画像は 1 文に 1 枚（入れ子のリストで渡す）
-        return processor(text=[chat(prompt, **kw)] * len(images), images=[[im] for im in images], return_tensors="pt").to("cuda")
+        inp = processor(text=[chat(prompt, **kw)] * len(images), images=[[im] for im in images], return_tensors="pt").to("cuda")
+        assert bool(inp["attention_mask"].all()), "バッチにパディングが入った（1 枚ずつと値がずれ得る）"
+        return inp
 
     yes_t, no_t = torch.tensor(yes_ids, device="cuda"), torch.tensor(no_ids, device="cuda")
 
