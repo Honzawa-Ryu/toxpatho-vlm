@@ -1,5 +1,5 @@
 """論文（arXiv 2612.15161）の版の Strata で Qwen3.8-Flash-Next Q8_0 を grace01 に載せる動作確認。
-(1) 論文の文章の指示文 code_en を論文と同じ送り方（temperature 0、思考なし、256 トークン）で送り、論文の出力（paper_code_en.json）と一致するか。
+(1) 論文の文章の指示文 code_en・long5k を論文と同じ送り方（temperature 0、思考なし、256 トークン）で送り、論文の出力（paper_code_en.json）と一致するか。
 (2) 0013 の画像を先頭から n 枚、0013 と同じ指示文で答えさせ、0013 の parse で読めるか。
 設定は論文の本番（f_ours_t60_mtp: 専門家 1,024 個を GPU 側、66.8 GiB を DRAM、残りを NVMe、MTP あり）に画像の部品を足したもの。画像の部品は CPU（GPU 版は CUDA 12.8 では GB10 向けに作れなかった。build.sh）。
 結果は判断に使わない動作確認。0013 に足す本番は Neon の承認の後。"""
@@ -72,16 +72,19 @@ def main():
         res["mem_avail_loaded_gib"] = meminfo_gib()
         print(json.dumps({k: res[k] for k in ("load_s", "mem_avail_before_gib", "mem_avail_loaded_gib")}), flush=True)
 
-        # (1) 論文の出力との一致
-        paper = json.loads((Path(__file__).parent / "paper_code_en.json").read_text())
-        body = {"model": "x", "max_tokens": 256, "stream": False, "temperature": 0, "reasoning_effort": "off",
-                "messages": [{"role": "user", "content": "Write a Python function that parses an ISO 8601 date string without using datetime, with tests."}]}
-        d, sec = post(body)
-        text = d["choices"][0]["message"]["content"]
-        res["text_check"] = {"same_as_paper": text == paper["text"], "sec": sec, "usage": d.get("usage"),
-                             "n_chars": len(text), "first_diff_at": next((i for i, (x, y) in enumerate(zip(text, paper["text"])) if x != y), None)}
-        (out / "code_en.txt").write_text(text)
-        print(json.dumps(res["text_check"]), flush=True)
+        # (1) 論文の出力との一致（短い指示文 code_en と、長い指示文 long5k。long5k はプロンプトをまとめて読む経路を通る）
+        res["text_check"] = {}
+        for name in ("code_en", "long5k"):
+            paper = json.loads((Path(__file__).parent / f"paper_{name}.json").read_text())
+            msgs = paper.get("messages") or [{"role": "user", "content": "Write a Python function that parses an ISO 8601 date string without using datetime, with tests."}]
+            body = {"model": "x", "max_tokens": paper.get("max_tokens", 256), "stream": False, "temperature": 0,
+                    "reasoning_effort": "off", "messages": msgs}
+            d, sec = post(body)
+            text = d["choices"][0]["message"]["content"]
+            res["text_check"][name] = {"same_as_paper": text == paper["text"], "sec": sec, "usage": d.get("usage"),
+                                       "n_chars": len(text), "first_diff_at": next((i for i, (x, y) in enumerate(zip(text, paper["text"])) if x != y), None)}
+            (out / f"{name}.txt").write_text(text)
+            print(name, json.dumps(res["text_check"][name]), flush=True)
 
         # (2) 0013 の画像
         spec = importlib.util.spec_from_file_location("e13", ROOT / "experiments/0013_20261209_bayer_label_survey_local/experiment.py")
