@@ -14,20 +14,23 @@ PY=/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm/.venv-aarch64/bin/pytho
 export STRATA_GGUF_PY=$SRC/third_party/llama.cpp/gguf-py
 mkdir -p $D/models $D/packs $D/mtp
 hostname; df -h $D | tail -1
+date
 if [ ! -f $D/models/Q8_0-merged.done ]; then
-  /usr/bin/time -v $SRC/build-llama/bin/llama-gguf-split --merge $Q8/Qwen3.8-Flash-Next-Q8_0-00001-of-00006.gguf \
+  $SRC/build-llama/bin/llama-gguf-split --merge $Q8/Qwen3.8-Flash-Next-Q8_0-00001-of-00006.gguf \
     $D/models/Qwen3.8-Flash-Next-Q8_0.gguf 2>&1 | tail -25
   touch $D/models/Q8_0-merged.done
 fi
+date
 if [ ! -f $D/packs/q8_0.done ]; then
   cd $SRC
-  /usr/bin/time -v $PY tools/iq_pack.py --gguf $D/models/Qwen3.8-Flash-Next-Q8_0.gguf \
+  $PY tools/iq_pack.py --gguf $D/models/Qwen3.8-Flash-Next-Q8_0.gguf \
     --out $D/packs/q8_0 --compat-bf16 --experts-bin 2>&1 | tail -40
   touch $D/packs/q8_0.done
 fi
 # PLE の重みが F16（kind 5、4 x 10,240 で 81,920 バイト）で入っていること（uma-moe の prepare.sh と同じ確認）
 grep "blk.1.ple_conv1d.weight" $D/packs/q8_0/index.txt
 grep -q "blk.1.ple_conv1d.weight 0 5 .* 81920" $D/packs/q8_0/index.txt
+date
 if [ ! -f $D/mtp/rt.done ]; then
   cd $SRC
   $PY tools/mtp_fetch.py fetch --out $D/mtp
