@@ -38,6 +38,6 @@ if [ ! -f $D/mtp/rt.done ]; then
   $PY tools/mtp_rt.py --gguf $D/mtp/mtp-q2_0.gguf --out $D/mtp/rt
   touch $D/mtp/rt.done
 fi
-cp -n $SRC/data/draft_vocab.bin $D/mtp/rt/ || true   # setup.py の refresh_draft_vocab と同じ（無ければ写す）
+[ -f $D/mtp/rt/draft_vocab.bin ] || cp $SRC/data/draft_vocab.bin $D/mtp/rt/   # setup.py の refresh_draft_vocab と同じ（無ければ写す）
 du -sh $D/models $D/packs $D/mtp
 ls -la $D/packs/q8_0 $D/mtp/rt

@@ -43,7 +43,7 @@ def main():
     ap.add_argument("--n-images", type=int, default=1)
     ap.add_argument("--tier-gib", default="66.8")
     a = ap.parse_args()
-    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    out = Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
     merged = str(D / "models/Qwen3.8-Flash-Next-Q8_0.gguf")
     args = ["--pack", str(D / "packs/q8_0"), "--native", merged, "--ple-gguf", merged,
             "--expert-profile", str(SRC / "data/expert-profile.bin"), "--expert-cache", "1024", "--prefill", "auto",
