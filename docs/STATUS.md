@@ -174,7 +174,7 @@ RQ2（0008、fold 0、正例のパッチで最大のトークンの中心がポ�
   - CUDA 12.8・sm_120 の版: 短い指示文（code_en）は論文の出力と一致（30 tok/s、論文と同じ）したが、長いプロンプト（文章の long5k 5,412 トークン・画像入りの 1,086 トークン）は prefill で `illegal memory access`（29815・29816）。画像の部品の GPU 版は ggml が sm_120a に書き換えて GB10 で動かなかった（29805・29806）。
   - 本人の了承（2026-12-13）で、CUDA 13.0.2 のビルド用イメージ（`nvidia/cuda@sha256:5dc1bca2…`、`00-utils/strata-uma/cuda13-devel.sif`）と CMake 3.31.12 を置き、論文と同じ sm_121 で作り直した（`tools/strata_uma/build13.sh`、29829）。実行は env SIF で、CUDA 13 の実行ライブラリ（`00-utils/strata-uma/cuda13-lib`）を読ませる。
   - 29830（CUDA 13 版）: code_en・long5k とも論文の出力と完全に一致。0013 の画像 3 枚（入力 1,086 トークン）は 23〜25 秒で答え、3 枚とも読めた。起動 45 秒、読み込み後の空き 35 GiB。
-  - 0013 の本番の実装: `experiments/0013_.../experiment_strata.py` と `run_slurm_strata.sh`、config.yml の `qwen38_flash_next_q8_strata`（4b6dea2）。起動の直後に論文の 2 つの指示文で一致を確かめ、違えば止める。量子化（Q8_0）と別のエンジンであることを報告に書く。3 枚の動作確認（29831）の後、Neon の承認を得て 272 枚を流す（約 2 時間の見込み）。
+  - 0013 の本番の実装: `experiments/0013_.../experiment_strata.py` と `run_slurm_strata.sh`、config.yml の `qwen38_flash_next_q8_strata`（4b6dea2）。起動の直後に論文の 2 つの指示文で一致を確かめ、違えば止める。量子化（Q8_0）と別のエンジンであることを報告に書く。3 枚の動作確認（29831）は通った。Neon（Agy、low）は条件付き承認 → 対応（設定の一致の assert と記録、4abe7a9）→ 承認（`docs/reviews/2026-12-14_0013_qwen38_strata_neon.md`）。272 枚の本番を投入。
   - 置き場: grace01 のローカル NVMe に約 300 GiB（`/scratch/honzawa/strata-uma`）、hf_hub に Q8_0 と MTP（183 GB）と画像の部品、`00-utils/strata-uma` にソース・ビルド・CUDA 13 のイメージ。0013 が終わったら片付けるかを本人に確かめる。
 - 2026-12-10 27B の 0005（5 fold、29607）完了。モデル比較のページ（compare_models.py）に 27B・RQ2・0013 を足した。
 
