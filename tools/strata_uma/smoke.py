@@ -48,7 +48,8 @@ def main():
     args = ["--pack", str(D / "packs/q8_0"), "--native", merged, "--ple-gguf", merged,
             "--expert-profile", str(SRC / "data/expert-profile.bin"), "--expert-cache", "1024", "--prefill", "auto",
             "--spec", "4", "--spec-min-p", "0.5", "--mtp", str(D / "mtp/rt"), "--max-context", "32768", "--kv", "int8",
-            "--expert-tier", "pack", "--expert-tier-gib", a.tier_gib]
+            "--expert-tier", "pack", "--expert-tier-gib", a.tier_gib,
+            "--vision", "--vram-reserve-mib", "700"]   # setup.py が画像ありのときに足す引数（CPU 版でも 700）
     cfg = {"exe": str(SRC / "engine/strata-p1d"), "args": args, "cwd": str(SRC), "tokenizer": str(D / "packs/q8_0/tokenizer"),
            "model_name": "qwen3.8-flash-next-q8_0", "log": str(out / "engine.log"),
            "lib_dirs": ["/usr/local/cuda/bin", "/usr/local/cuda/lib64"], "port": PORT, "gpu": 0, "gpus_asked": True,
