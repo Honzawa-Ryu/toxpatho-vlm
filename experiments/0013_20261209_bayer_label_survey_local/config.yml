@@ -63,3 +63,8 @@ models:
   # Qwen3.5 の改訂版（2026-04）。本流には入れず 0013 だけ
   qwen36_27b: {model_id: Qwen/Qwen3.6-27B, revision: 1cda14dd71a3f47115850eb790f416f165da1cb5, group: general, node: grace, chat_kwargs: {enable_thinking: false}}
   qwen36_35b_a3b: {model_id: Qwen/Qwen3.6-35B-A3B, revision: 345d467b117d1fd5eda9b879a5988de9ae5f47a7, group: general, node: grace, chat_kwargs: {enable_thinking: false}}
+  # 2026-12-12 追加（本人の依頼）: Qwen3.8-Flash-Next（125B の MoE、画像も読める。bf16 は 354 GB で載らない）。arXiv 2612.15161 の方式
+  # （Strata v0.1.27 + dsc-chiba-u/uma-moe 6ab1216 の p1d パッチ、CUDA 13.0.2・sm_121）で、Q8_0（188 GB）の専門家の一部を grace01 の
+  # NVMe から読みながら動かす。ほかのモデルと違い量子化（Q8_0）で、エンジンも違う（experiment_strata.py・run_slurm_strata.sh で回す）。
+  # 元の重みは Qwen/Qwen3.8-Flash-Next@812d96e1。画像の部品は ISTA-DASLab の BF16（Strata の既定）。
+  qwen38_flash_next_q8_strata: {model_id: unsloth/Qwen3.8-Flash-Next-GGUF, revision: f5d175de2cf7f720d45d6064019a81fcf056e986, files: "Q8_0/*", mmproj: "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF@ed59f92082b1e93c0e96d60a8b11aab089b52f09 mmproj-Qwen3.8-Flash-Next-BF16.gguf", engine: strata, quantized: Q8_0, group: general, node: grace01, chat_kwargs: {enable_thinking: false}}
