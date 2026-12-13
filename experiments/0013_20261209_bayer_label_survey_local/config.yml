@@ -66,5 +66,6 @@ models:
   # 2026-12-12 追加（本人の依頼）: Qwen3.8-Flash-Next（125B の MoE、画像も読める。bf16 は 354 GB で載らない）。arXiv 2612.15161 の方式
   # （Strata v0.1.27 + dsc-chiba-u/uma-moe 6ab1216 の p1d パッチ、CUDA 13.0.2・sm_121）で、Q8_0（188 GB）の専門家の一部を grace01 の
   # NVMe から読みながら動かす。ほかのモデルと違い量子化（Q8_0）で、エンジンも違う（experiment_strata.py・run_slurm_strata.sh で回す）。
-  # 元の重みは Qwen/Qwen3.8-Flash-Next@812d96e1。画像の部品は ISTA-DASLab の BF16（Strata の既定）。
-  qwen38_flash_next_q8_strata: {model_id: unsloth/Qwen3.8-Flash-Next-GGUF, revision: f5d175de2cf7f720d45d6064019a81fcf056e986, files: "Q8_0/*", mmproj: "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF@ed59f92082b1e93c0e96d60a8b11aab089b52f09 mmproj-Qwen3.8-Flash-Next-BF16.gguf", engine: strata, quantized: Q8_0, group: general, node: grace01, chat_kwargs: {enable_thinking: false}}
+  # 元の重みは Qwen/Qwen3.8-Flash-Next@812d96e1。画像の部品は ISTA-DASLab の BF16（Strata の既定）。KV キャッシュは int8、画像トークンは 1024 まで（論文・Strata の既定）。
+  # 実際に読むパスは tools/strata_uma/strata_server.py。experiment_strata.py が、ここの revision・mmproj・kv・vision_max_tokens と一致するかを確かめる。
+  qwen38_flash_next_q8_strata: {model_id: unsloth/Qwen3.8-Flash-Next-GGUF, revision: f5d175de2cf7f720d45d6064019a81fcf056e986, files: "Q8_0/*", mmproj: "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF@ed59f92082b1e93c0e96d60a8b11aab089b52f09 mmproj-Qwen3.8-Flash-Next-BF16.gguf", engine: strata, quantized: Q8_0, kv: int8, vision_max_tokens: 1024, group: general, node: grace01, chat_kwargs: {enable_thinking: false}}

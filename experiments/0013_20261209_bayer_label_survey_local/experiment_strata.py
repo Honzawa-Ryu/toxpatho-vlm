@@ -56,7 +56,15 @@ def main() -> None:
            "engine": ENGINE_DESC, "quantized": m["quantized"], "arch": platform.machine(), "prompt_sha": prompt_sha,
            "max_new_tokens": config["max_new_tokens"], "chat_kwargs": ck}
 
-    with StrataServer(run_dir / "strata") as srv:
+    server = StrataServer(run_dir / "strata")
+    # 記録（config.yml）と実際に読むファイル（strata_server.py）が同じ版であること（Neon の指摘 3）
+    v = server.cfg["vision"]
+    assert m["revision"] in v["model"], (m["revision"], v["model"])
+    assert m["mmproj"].split("@")[1].split()[0] in v["mmproj"], (m["mmproj"], v["mmproj"])
+    a_ = server.cfg["args"]
+    res["strata_config"] = server.cfg   # 量子化以外の条件の違い（--kv int8、画像トークン上限 1024 など）も結果に残す
+    assert a_[a_.index("--kv") + 1] == m["kv"] and v["max_tokens"] == m["vision_max_tokens"]
+    with server as srv:
         res.update({k: srv[k] for k in ("load_s", "mem_avail_before_gib", "mem_avail_loaded_gib")})
         res["paper_check"] = paper_check(run_dir / "strata")
         assert all(v["same_as_paper"] for v in res["paper_check"].values()), "論文の出力と一致しない。止める"
