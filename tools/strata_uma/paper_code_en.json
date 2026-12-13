@@ -1,0 +1,6 @@
+{
+ "source": "dsc-chiba-u/uma-moe@6ab1216 results/f_ours_t60_mtp/requests.jsonl line 1",
+ "prompt_id": "code_en",
+ "completion_tokens": 256,
+ "text": "```python\nimport re\n\n\ndef parse_iso8601(date_string: str) -> dict:\n    \"\"\"\n    Parse an ISO 8601 date string and return a dictionary with year, month, day,\n    hour, minute, second, and timezone information.\n    \n    Supports formats like:\n    - YYYY-MM-DD\n    - YYYY-MM-DDTHH:MM:SS\n    - YYYY-MM-DDTHH:MM:SSZ\n    - YYYY-MM-DDTHH:MM:SS+HH:MM\n    - YYYY-MM-DDTHH:MM:SS-HH:MM\n    - YYYY-MM-DDTHH:MM\n    - YYYY-MM-DDTHH:MMZ\n    - YYYY-MM-DDTHH:MM+HH:MM\n    - YYYY-MM-DDTHH:MM-HH:MM\n    \n    Returns a dict with keys:\n    - year: int\n    - month: int\n    - day: int\n    - hour: int (0 if not present)\n    - minute: int (0 if not present)\n    - second: int (0 if not present)\n    - tz_offset_hours: int (0 if no timezone or UTC)"
+}

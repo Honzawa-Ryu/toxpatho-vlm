@@ -1,6 +1,6 @@
 # STATUS（mllm ブランチ）
 
-最終更新: 2026-12-11
+最終更新: 2026-12-12
 
 ## 現在の状態
 
@@ -166,6 +166,11 @@ RQ2（0008、fold 0、正例のパッチで最大のトークンの中心がポ�
 - 2026-12-11 Andre で 0006 が 1 本しか走らなかったのは、120 GB の要求が 2 本ぶん入らなかったため（ノードは 240,000 MB）。実際の使用は最大約 47 GB なので、待ちの 13 本を 100 GB に下げた。別のリポジトリの 0040（64 GB）が先に入ったので、2 本目はその後。
 - 2026-12-11 0013 の追加 4 条件が完了（29672・29673・29674・29675）。Neon の事後確認: MedGemma 2 の 280・Gemma 3 27B・Qwen3.6-27B は上限到達 0・読み取れない回答 0。Qwen3.6-35B-A3B は思考モードを切っても本文に考えの過程を書き（新しいトークン数の中央値 393、ほかは約 60）、上限 2048 に 10 件が達し、8 件は答えを読み取れなかった（答えなしとして数え、件数を報告に書く）。
 - 2026-12-11 0014 の本番が完了（29707〜29711、grace01、各 8〜15 分）。結果と規則に当てた扱いは事前登録 1 節に書いた。書式の指示を足すのは Gemma 3 27B・MedGemma 27B（足すと中央値は両指示文で 0.999 以上）。並びの基準を満たすのは MedGemma 27B だけで、ほかの 3 モデルは RQ2 から外す。0004 の alt_models に候補トークンと format_suffix を足した。次は 0004〜0008 の Gemma 対応の実装（format_suffix・moe・image_processor・Gemma の格子）と投入前のレビュー。
+- 2026-12-12 Qwen3.8-Flash-Next（125B の MoE、画像も読める。Q8_0 で 188 GB）を、arXiv 2612.15161（西内・大田、千葉大）の方式で grace01 に載せる試み（本人の依頼。最初に選んだ 4 bit を全部メモリに載せる案は取り消し、論文の方式が使えるかを見る）。論文の方式: 専門家の一部を DRAM に置き、残りを NVMe から O_DIRECT で読みながら計算する。エンジンは Strata v0.1.27 に論文のパッチ（dsc-chiba-u/uma-moe 6ab1216 の `patches/strata-0.1.27-p1d.diff` と new files）を当てたもの、MIT。論文自体は画像を切って測っているが、Strata の画像の処理（`strata-vision`、同梱 llama.cpp 3cf0325 の mtmd）はエンジン本体の外にあり、p1d のパッチは触っていないので、画像も通る見込み。
+  - grace01 には 3.6 TB のローカル NVMe（空き 2.9 TB、`/scratch/honzawa`）がある。論文は Samsung の PCIe 5.0 の NVMe（O_DIRECT で 9〜12 GB/s）。
+  - 取得（29768、Creator）: unsloth/Qwen3.8-Flash-Next-GGUF@f5d175de の `Q8_0/*`（176 GiB）と MTP の Q8_0 2 個、ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF@ed59f920 の `mmproj-Qwen3.8-Flash-Next-BF16.gguf`（Strata が使う画像の部品）。共通の hf_hub に置く。先に投入した 4 bit 版の取得（29767）は取り消した（途中まで落ちた分は消す）。
+  - ビルド（`tools/strata_uma/build.sh`、ソースは `/workspace/filesrv02/honzawa/00-utils/strata-uma/strata-p1d`）: SIF の nvcc は 12.8 で sm_121 を知らないので、Strata の既定の sm_120 で作る（同じ世代なので動く見込み。だめなら CUDA 13 のビルド用イメージを考える）。
+  - この後: Q8_0 の分割を結合して grace01 の NVMe に置き、論文の packer で `experts.bin` を作る（約 300 GiB）。MTP の層（Strata の `mtp_fetch.py` が元の Qwen の重みから約 5 GB だけ取る）を作る。画像 1 枚で動作確認。量子化（Q8_0）なので、ほかのモデル（bf16）と同じ条件ではないと明記する。0013 の本番に足すのは、動作確認の後に Neon の承認を得てから。grace01 を丸ごと使うので、0004 の Gemma の列と順番を調整する。
 - 2026-12-10 27B の 0005（5 fold、29607）完了。モデル比較のページ（compare_models.py）に 27B・RQ2・0013 を足した。
 
 ## 未解決の問い
