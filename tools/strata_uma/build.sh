@@ -13,14 +13,11 @@ nvcc --version | tail -1
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSTRATA_ENABLE_CUDA=ON -DSTRATA_BUILD_TESTS=OFF \
   -DCMAKE_CUDA_ARCHITECTURES=120 -DSTRATA_GGML_DIR="$LL"
 cmake --build build --target strata -j "$J"
-# ggml の CMake は 12X を 12Xa（FP4 用、前方互換なし）に書き換え、sm_120a のコードは GB10（sm_121）で動かない（29805 で
-# "no kernel image"）。画像の部品（BF16）は FP4 を使わないので、この書き換えを止めて素の sm_120 で作る。
-sed -i 's/if (ARCH MATCHES "^12\[0-9\](-real|-virtual)?\$")/if (FALSE AND ARCH MATCHES "^12[0-9](-real|-virtual)?$")/' "$LL/ggml/src/ggml-cuda/CMakeLists.txt"
-grep -q 'if (FALSE AND ARCH MATCHES' "$LL/ggml/src/ggml-cuda/CMakeLists.txt"
+# 画像の部品は CPU で動かす。GPU 版は ggml が 12X を 12Xa（FP4 用、前方互換なし）に書き換え、sm_120a のコードは GB10（sm_121）で
+# 動かず（29805 "no kernel image"）、書き換えを止めると MXFP4 のコードがコンパイルできない（29806）。CUDA 12.8 は sm_121a を作れない。
 cmake -S tools/vision -B build-vision -DCMAKE_BUILD_TYPE=Release -DLLAMA_DIR="$LL" \
-  -DSTRATA_VISION_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=120
+  -DSTRATA_VISION_CUDA=OFF
 cmake --build build-vision --target strata-vision -j "$J"
-! grep -q "120a" build-vision/CMakeCache.txt
 cmake -S "$LL" -B build-llama -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=OFF -DLLAMA_CURL=OFF
 cmake --build build-llama --target llama-gguf-split -j "$J"
 mkdir -p engine

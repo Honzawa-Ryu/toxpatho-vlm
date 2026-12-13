@@ -1,7 +1,7 @@
 """論文（arXiv 2612.15161）の版の Strata で Qwen3.8-Flash-Next Q8_0 を grace01 に載せる動作確認。
 (1) 論文の文章の指示文 code_en を論文と同じ送り方（temperature 0、思考なし、256 トークン）で送り、論文の出力（paper_code_en.json）と一致するか。
 (2) 0013 の画像を先頭から n 枚、0013 と同じ指示文で答えさせ、0013 の parse で読めるか。
-設定は論文の本番（f_ours_t60_mtp: 専門家 1,024 個を GPU 側、66.8 GiB を DRAM、残りを NVMe、MTP あり）に画像の部品を足したもの。
+設定は論文の本番（f_ours_t60_mtp: 専門家 1,024 個を GPU 側、66.8 GiB を DRAM、残りを NVMe、MTP あり）に画像の部品を足したもの。画像の部品は CPU（GPU 版は CUDA 12.8 では GB10 向けに作れなかった。build.sh）。
 結果は判断に使わない動作確認。0013 に足す本番は Neon の承認の後。"""
 import argparse
 import base64
@@ -53,7 +53,7 @@ def main():
            "model_name": "qwen3.8-flash-next-q8_0", "log": str(out / "engine.log"),
            "lib_dirs": ["/usr/local/cuda/bin", "/usr/local/cuda/lib64"], "port": PORT, "gpu": 0, "gpus_asked": True,
            "vision": {"exe": str(SRC / "engine/strata-vision"), "mmproj": str(MMPROJ),
-                      "model": str(Q8 / "Qwen3.8-Flash-Next-Q8_0-00001-of-00006.gguf"), "gpu": True, "max_tokens": 1024}}
+                      "model": str(Q8 / "Qwen3.8-Flash-Next-Q8_0-00001-of-00006.gguf"), "gpu": False, "threads": 16, "max_tokens": 1024}}
     (out / "strata-config.json").write_text(json.dumps(cfg, indent=1))
     res = {"config": cfg, "mem_avail_before_gib": meminfo_gib()}
     slog = open(out / "server.log", "w")
