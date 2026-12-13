@@ -7,6 +7,7 @@ import argparse
 import base64
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import time
@@ -42,19 +43,24 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--n-images", type=int, default=1)
     ap.add_argument("--tier-gib", default="66.8")
+    ap.add_argument("--cu13", action="store_true", help="CUDA 13・sm_121 の版（build13.sh）を使う")
     a = ap.parse_args()
     out = Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
     merged = str(D / "models/Qwen3.8-Flash-Next-Q8_0.gguf")
+    sfx = "-cu13" if a.cu13 else ""
+    if a.cu13:   # CUDA 13 の実行ライブラリを、エンジンと画像の部品の両方に読ませる
+        lib13 = str(SRC.parent / "cuda13-lib")
+        os.environ["LD_LIBRARY_PATH"] = lib13 + os.pathsep + os.environ.get("LD_LIBRARY_PATH", "")
     args = ["--pack", str(D / "packs/q8_0"), "--native", merged, "--ple-gguf", merged,
             "--expert-profile", str(SRC / "data/expert-profile.bin"), "--expert-cache", "1024", "--prefill", "auto",
             "--spec", "4", "--spec-min-p", "0.5", "--mtp", str(D / "mtp/rt"), "--max-context", "32768", "--kv", "int8",
             "--expert-tier", "pack", "--expert-tier-gib", a.tier_gib,
             "--vision", "--vram-reserve-mib", "700"]   # setup.py が画像ありのときに足す引数（CPU 版でも 700）
-    cfg = {"exe": str(SRC / "engine/strata-p1d"), "args": args, "cwd": str(SRC), "tokenizer": str(D / "packs/q8_0/tokenizer"),
+    cfg = {"exe": str(SRC / f"engine/strata-p1d{sfx}"), "args": args, "cwd": str(SRC), "tokenizer": str(D / "packs/q8_0/tokenizer"),
            "model_name": "qwen3.8-flash-next-q8_0", "log": str(out / "engine.log"),
            "lib_dirs": ["/usr/local/cuda/bin", "/usr/local/cuda/lib64"], "port": PORT, "gpu": 0, "gpus_asked": True,
-           "vision": {"exe": str(SRC / "engine/strata-vision"), "mmproj": str(MMPROJ),
-                      "model": str(Q8 / "Qwen3.8-Flash-Next-Q8_0-00001-of-00006.gguf"), "gpu": False, "threads": 16, "max_tokens": 1024}}
+           "vision": {"exe": str(SRC / f"engine/strata-vision{sfx}"), "mmproj": str(MMPROJ),
+                      "model": str(Q8 / "Qwen3.8-Flash-Next-Q8_0-00001-of-00006.gguf"), "gpu": a.cu13, "threads": 16, "max_tokens": 1024}}
     (out / "strata-config.json").write_text(json.dumps(cfg, indent=1))
     res = {"config": cfg, "mem_avail_before_gib": meminfo_gib()}
     slog = open(out / "server.log", "w")

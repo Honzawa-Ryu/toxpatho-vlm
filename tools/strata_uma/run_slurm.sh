@@ -13,4 +13,4 @@ P=/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm
 cd $P
 A="apptainer exec --nv --bind /workspace/filesrv02/honzawa,/scratch/honzawa env/env-aarch64.sif"
 $A bash tools/strata_uma/prepare.sh
-$A .venv-aarch64/bin/python tools/strata_uma/smoke.py --out outputs/strata_uma/smoke_${SLURM_JOB_ID} --n-images ${N_IMAGES:-1}
+$A .venv-aarch64/bin/python tools/strata_uma/smoke.py --out outputs/strata_uma/smoke_${SLURM_JOB_ID} --n-images ${N_IMAGES:-1} ${SMOKE_ARGS:-}
