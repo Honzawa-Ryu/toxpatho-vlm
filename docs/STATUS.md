@@ -175,6 +175,7 @@ RQ2（0008、fold 0、正例のパッチで最大のトークンの中心がポ�
   - 本人の了承（2026-12-13）で、CUDA 13.0.2 のビルド用イメージ（`nvidia/cuda@sha256:5dc1bca2…`、`00-utils/strata-uma/cuda13-devel.sif`）と CMake 3.31.12 を置き、論文と同じ sm_121 で作り直した（`tools/strata_uma/build13.sh`、29829）。実行は env SIF で、CUDA 13 の実行ライブラリ（`00-utils/strata-uma/cuda13-lib`）を読ませる。
   - 29830（CUDA 13 版）: code_en・long5k とも論文の出力と完全に一致。0013 の画像 3 枚（入力 1,086 トークン）は 23〜25 秒で答え、3 枚とも読めた。起動 45 秒、読み込み後の空き 35 GiB。
   - 0013 の本番の実装: `experiments/0013_.../experiment_strata.py` と `run_slurm_strata.sh`、config.yml の `qwen38_flash_next_q8_strata`（4b6dea2）。起動の直後に論文の 2 つの指示文で一致を確かめ、違えば止める。量子化（Q8_0）と別のエンジンであることを報告に書く。3 枚の動作確認（29831）は通った。Neon（Agy、low）は条件付き承認 → 対応（設定の一致の assert と記録、4abe7a9）→ 承認（`docs/reviews/2026-12-14_0013_qwen38_strata_neon.md`）。272 枚の本番を投入。
+  - 本番 29832 完了（1 時間 33 分、grace01）。起動直後の論文の 2 指示文は一致。272 枚のうち読めなかった回答 3（1.1%）、上限 2048 に達した 4（本文で長く考えたもの）、中央値 21 秒。analyze.py（WSL、`outputs/0013_.../analysis`）のマクロ再現率は 0.463（95% 区間 0.419〜0.512）で、ローカル 27 設定の中ほど（Gemma 4 31B 0.482、Gemma 4 26B-A4B 0.450 と同程度）。ローカルの最良は MedGemma 2 の 1120（0.609）、閉じたモデルの最良は Neon（0.766）。条件の違い（Q8_0・Strata・KV int8・画像トークン 1024 まで・ISTA-DASLab の mmproj）は報告に書く。
   - 置き場: grace01 のローカル NVMe に約 300 GiB（`/scratch/honzawa/strata-uma`）、hf_hub に Q8_0 と MTP（183 GB）と画像の部品、`00-utils/strata-uma` にソース・ビルド・CUDA 13 のイメージ。0013 が終わったら片付けるかを本人に確かめる。
 - 2026-12-10 27B の 0005（5 fold、29607）完了。モデル比較のページ（compare_models.py）に 27B・RQ2・0013 を足した。
 
