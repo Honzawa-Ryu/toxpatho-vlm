@@ -1,6 +1,6 @@
 # STATUS（mllm ブランチ）
 
-最終更新: 2026-12-12
+最終更新: 2026-12-14
 
 ## 現在の状態
 
@@ -170,7 +170,12 @@ RQ2（0008、fold 0、正例のパッチで最大のトークンの中心がポ�
   - grace01 には 3.6 TB のローカル NVMe（空き 2.9 TB、`/scratch/honzawa`）がある。論文は Samsung の PCIe 5.0 の NVMe（O_DIRECT で 9〜12 GB/s）。
   - 取得（29768、Creator）: unsloth/Qwen3.8-Flash-Next-GGUF@f5d175de の `Q8_0/*`（176 GiB）と MTP の Q8_0 2 個、ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF@ed59f920 の `mmproj-Qwen3.8-Flash-Next-BF16.gguf`（Strata が使う画像の部品）。共通の hf_hub に置く。先に投入した 4 bit 版の取得（29767）は取り消した（途中まで落ちた分は消す）。
   - ビルド（`tools/strata_uma/build.sh`、ソースは `/workspace/filesrv02/honzawa/00-utils/strata-uma/strata-p1d`）: SIF の nvcc は 12.8 で sm_121 を知らないので、Strata の既定の sm_120 で作る（同じ世代なので動く見込み。だめなら CUDA 13 のビルド用イメージを考える）。
-  - この後: Q8_0 の分割を結合して grace01 の NVMe に置き、論文の packer で `experts.bin` を作る（約 300 GiB）。MTP の層（Strata の `mtp_fetch.py` が元の Qwen の重みから約 5 GB だけ取る）を作る。画像 1 枚で動作確認。量子化（Q8_0）なので、ほかのモデル（bf16）と同じ条件ではないと明記する。0013 の本番に足すのは、動作確認の後に Neon の承認を得てから。grace01 を丸ごと使うので、0004 の Gemma の列と順番を調整する。
+  - 用意（29802、28 分）: 結合 176 GiB・pack 121 GiB（experts.bin 128.3 GB、論文と同じ）・MTP 6.5 GiB を grace01 の `/scratch/honzawa/strata-uma` に置いた。PLE の重みの形式の確認も通った。
+  - CUDA 12.8・sm_120 の版: 短い指示文（code_en）は論文の出力と一致（30 tok/s、論文と同じ）したが、長いプロンプト（文章の long5k 5,412 トークン・画像入りの 1,086 トークン）は prefill で `illegal memory access`（29815・29816）。画像の部品の GPU 版は ggml が sm_120a に書き換えて GB10 で動かなかった（29805・29806）。
+  - 本人の了承（2026-12-13）で、CUDA 13.0.2 のビルド用イメージ（`nvidia/cuda@sha256:5dc1bca2…`、`00-utils/strata-uma/cuda13-devel.sif`）と CMake 3.31.12 を置き、論文と同じ sm_121 で作り直した（`tools/strata_uma/build13.sh`、29829）。実行は env SIF で、CUDA 13 の実行ライブラリ（`00-utils/strata-uma/cuda13-lib`）を読ませる。
+  - 29830（CUDA 13 版）: code_en・long5k とも論文の出力と完全に一致。0013 の画像 3 枚（入力 1,086 トークン）は 23〜25 秒で答え、3 枚とも読めた。起動 45 秒、読み込み後の空き 35 GiB。
+  - 0013 の本番の実装: `experiments/0013_.../experiment_strata.py` と `run_slurm_strata.sh`、config.yml の `qwen38_flash_next_q8_strata`（4b6dea2）。起動の直後に論文の 2 つの指示文で一致を確かめ、違えば止める。量子化（Q8_0）と別のエンジンであることを報告に書く。3 枚の動作確認（29831）の後、Neon の承認を得て 272 枚を流す（約 2 時間の見込み）。
+  - 置き場: grace01 のローカル NVMe に約 300 GiB（`/scratch/honzawa/strata-uma`）、hf_hub に Q8_0 と MTP（183 GB）と画像の部品、`00-utils/strata-uma` にソース・ビルド・CUDA 13 のイメージ。0013 が終わったら片付けるかを本人に確かめる。
 - 2026-12-10 27B の 0005（5 fold、29607）完了。モデル比較のページ（compare_models.py）に 27B・RQ2・0013 を足した。
 
 ## 未解決の問い
