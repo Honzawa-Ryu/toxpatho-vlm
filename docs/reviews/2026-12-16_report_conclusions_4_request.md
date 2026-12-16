@@ -10,3 +10,24 @@
 5. **1 節・集計方法**: 「**平均の取り方が表によって違います**。3.1 節と付録 A の AUROC は fold を等重みにした平均、3.2 節の差とその区間は全 fold をまとめて化合物を等重みにしたものです。fold ごとに化合物の数が違うので、3.1 節の 2 つの値の引き算は 3.2 節の差と厳密には一致しません」を追記。
 
 ほかの節は変えていません。判定（承認・条件付き承認・差し戻し）と、残る指摘があれば最大 5 点（各 2 行まで）でお願いします。
+
+## 追記（コミット e8fac6d）
+
+依頼を書いた後に次の 2 つを足しました。対象のコミットは **e8fac6d** です（f188f14 の 2 つ後）。
+
+6. **4 節の書き方（報告）**: 「0.588 → 0.621 → 0.713 → 0.767」は先頭 2 つが同じ 7B なので、「7B 系が 0.588・0.621、9B が 0.713、27B が 0.767」に直しました。
+7. **0004 の `merge_parts.py` の修正（コード、段階 2 のレビューもお願いします）**: 分割して流した 0004 の出力をつなぐジョブ 29924 が落ちました。動作確認で作った `..._mst1120__part0of1000` が glob に混ざり、`len(parts) == n` の assert で止まったためです。分割数 n を引数で受け、`part<k>of<n>` が k = 0..n-1 まで揃っていることを確かめる形に変えました。
+
+```python
+-    variant = sys.argv[1]
+-    parts = sorted(exp_out.glob(f"{variant}__part*of*"), key=...)
+-    n = int(parts[0].name.split("of")[-1])
+-    assert len(parts) == n and all(d.name.endswith(f"of{n}") for d in parts), [d.name for d in parts]
++    variant, n = sys.argv[1], int(sys.argv[2])
++    parts = sorted(exp_out.glob(f"{variant}__part*of{n}"), key=...)
++    assert [d.name for d in parts] == [f"{variant}__part{k}of{n}" for k in range(n)], [d.name for d in parts]
+```
+
+つなぐ中身（行の連続の確認、results.json の整合の assert、npy の連結）は変えていません。`run_slurm.sh` のコメントも `SCRIPT_ARGS="<変種名> <n>"` に直しました。これで `medgemma2_26b_a4b__size504__mst1120` の 3 分割をつなぎ、0005 を回し直す予定です。
+
+**合わせて報告しておく失敗**: 2026-12-16 に投入した Gemma 系の 0005 のうち、Gemma 3 27B と MedGemma 27B の 4 本（書式あり・なし）が、深い層（層 54 付近）の学習中に LBFGS で `RuntimeError: value cannot be converted to type float without overflow` で落ちました。0004 は隠れ状態を float16 で保存しており（`np.float16`、上限 65504）、Gemma 3 系の深い層の値がこれを超えて inf になっている疑いがあります。確認のジョブ 29938 を投入済みです。原因が確定したら、直し方（保存の型を変える・再抽出する）を改めてレビューに出します。Gemma 4 26B-A4B（29925）と Qwen3.5-27B の書式あり（29928）は通りました。
