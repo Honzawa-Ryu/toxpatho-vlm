@@ -308,3 +308,15 @@ A は 1 外側 fold 10.0 秒 → 1 条件 18.2 分 → 1 モデル 24 条件で 
   （勾配を小分けに足す形。コードの変更なので段階 2 の再承認が要る）。
 - 1 本あたりの時間: 抽出 約 1.3 時間 ＋ 学習 約 6〜8 時間（Qwen の既存ログでは
   「fold k chosen」が 1 回 30〜45 分、5 fold × 2 所見で 10 回）。
+
+### Gemma 系の重みを Andre へ複写（2026-12-16、完了）
+
+4 モデルとも `rc=0` で終わった（`logs/parity/copy_gemma_to_andre.sh`、記録は Andre 側の
+`logs/parity/copy_gemma_to_andre.log`）。`/workspace/andre01/honzawa/data/models/hf_hub` は 567 GB。
+
+| モデル | 終了 |
+|---|---|
+| MedGemma 27B | 20:29 |
+| Gemma 3 27B | 21:11 |
+| Gemma 4 26B-A4B | 21:37 |
+| MedGemma 2 26B-A4B | 22:03 |
