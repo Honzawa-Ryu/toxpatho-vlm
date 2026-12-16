@@ -1,5 +1,6 @@
 """0004 を --part k/n で分けて流した出力を 1 つの変種につなぐ（MedGemma 2 の 1120 が Grace の 12 時間に収まらないため、2026-12-11）。
-使い方: python merge_parts.py <変種名>（例 medgemma2_26b_a4b__size504__mst1120）。<変種名>__part<k>of<n> がすべて完了していることを確かめてからつなぐ。
+使い方: python merge_parts.py <変種名> <n>（例 medgemma2_26b_a4b__size504__mst1120 3）。<変種名>__part<k>of<n> が k = 0..n-1 まですべて完了していることを確かめてからつなぐ。
+n を引数で受けるのは、同じ変種名で動作確認の分割（例 part0of1000）が残っていても取り違えないため（2026-12-16）。
 つないだ結果は、分けずに流したときと同じ形（行の順は 0010 の patches.parquet と同じ）。"""
 import json
 import os
@@ -15,11 +16,10 @@ def main() -> None:
     sys.path.insert(0, str(project_root))
     from lib.output_utils import complete_run, get_run_dir, write_run_metadata
 
-    variant = sys.argv[1]
+    variant, n = sys.argv[1], int(sys.argv[2])
     exp_out = project_root / "outputs" / Path(__file__).parent.name
-    parts = sorted(exp_out.glob(f"{variant}__part*of*"), key=lambda d: int(d.name.split("__part")[1].split("of")[0]))
-    n = int(parts[0].name.split("of")[-1])
-    assert len(parts) == n and all(d.name.endswith(f"of{n}") for d in parts), [d.name for d in parts]
+    parts = sorted(exp_out.glob(f"{variant}__part*of{n}"), key=lambda d: int(d.name.split("__part")[1].split("of")[0]))
+    assert [d.name for d in parts] == [f"{variant}__part{k}of{n}" for k in range(n)], [d.name for d in parts]
     for d in parts:
         assert json.loads((d / "completion.json").read_text())["status"] == "completed", d
     R = [json.loads((d / "results.json").read_text()) for d in parts]
