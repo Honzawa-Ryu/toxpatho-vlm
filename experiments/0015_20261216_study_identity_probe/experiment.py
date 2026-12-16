@@ -23,6 +23,14 @@ import pandas as pd
 import yaml
 
 
+def save_atomic(path: Path, fn, **kw) -> None:
+    """一時ファイルに書いてから置き換える。Preempt が書き込み中に来ても壊れた途中結果を残さない。"""
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp, "wb") as fh:          # np.savez はファイル名に .npz を足すので、開いた口を渡す
+        fn(fh, **kw)
+    os.replace(tmp, path)
+
+
 def bacc(y_true: np.ndarray, y_pred: np.ndarray, k: int) -> float:
     """balanced accuracy（その標本に出てくるクラスだけで平均）。"""
     tot = np.bincount(y_true, minlength=k).astype(float)
@@ -100,6 +108,7 @@ def main() -> None:
         torch.cuda.empty_cache()
         feats = {"uni_cls": CLS}
         layers = [0]
+        input_id = "uni2h"   # 途中から再開するときの指紋に入れる入力の識別子
         log.info(f"UNI2-h CLS {CLS.shape} in {time.time() - t0:.0f}s")
     else:
         ex = project_root / config["extract_root"] / config["models"][args.model]
@@ -124,6 +133,7 @@ def main() -> None:
         if nf["variant"] != ex.name or nf["n_rows"] != n_all:
             raise ValueError(f"{nf_path}: 変種か行数が違う")
         nonfinite = nf["files"]
+        input_id = f"{ex.name}:{nf['sha256']}"   # 途中から再開するときの指紋に入れる入力の識別子
         log.info(f"{ex.name}: 層 {n_layers}、使う層 {layers}")
     results["layers"] = layers
     dropped = {}
@@ -187,8 +197,9 @@ def main() -> None:
         # 途中から再開するときに、設定を変えたのに古い結果を読んでしまわないよう、
         # 学習に効く設定の指紋を一緒に保存して照合する（2026-12-16）。
         fp_cfg = hashlib.sha256(json.dumps(
-            {k: config[k] for k in ("seed", "min_wsi_per_exp", "C_grid", "C_fixed", "n_inner_folds",
-                                    "tie_eps", "max_iter")}, sort_keys=True).encode()).hexdigest()
+            {**{k: config[k] for k in ("seed", "min_wsi_per_exp", "C_grid", "C_fixed", "n_inner_folds",
+                                       "tie_eps", "max_iter", "patches", "extract_root", "layers")},
+             "input": input_id}, sort_keys=True).encode()).hexdigest()
         for pos in feats:
             for layer in layers:
                 ta = time.time()
@@ -198,7 +209,7 @@ def main() -> None:
                 if f_.exists():
                     z = np.load(f_)
                     if str(z["cfg"]) != fp_cfg:
-                        raise ValueError(f"{f_}: 設定の指紋が今の config.yml と違う。消してから回し直す")
+                        raise ValueError(f"{f_}: 設定の指紋が今の設定と違う。消してから回し直す")
                     oof, chosen = {"cv": z["cv"], "fixed": z["fixed"]}, list(z["chosen"])
                     log.info(f"A {pos} L{layer}: 済みの結果を読む")
                 else:
@@ -228,7 +239,8 @@ def main() -> None:
                             log.info(f"  A {pos} L{layer}: 外側 {w + 1}/{n_wsi}（{time.time() - ta:.0f}s）")
                     del X
                     torch.cuda.empty_cache()
-                    np.savez(f_, cv=oof["cv"], fixed=oof["fixed"], chosen=np.array(chosen), cfg=fp_cfg)
+                    save_atomic(f_, np.savez, cv=oof["cv"], fixed=oof["fixed"],
+                                chosen=np.array(chosen), cfg=fp_cfg)
                 for scheme in ("cv", "fixed"):
                     b = bacc(exp, oof[scheme], n_cls)
                     lo, hi = boot_ci(exp, oof[scheme], idx_boot)
@@ -337,21 +349,22 @@ def main() -> None:
     if "perm" in parts:
         p_rows = []
         fp_perm = hashlib.sha256(json.dumps(
-            {k: config[k] for k in ("seed", "min_wsi_per_exp", "C_fixed", "max_iter", "n_perm")},
-            sort_keys=True).encode()).hexdigest()
+            {**{k: config[k] for k in ("seed", "min_wsi_per_exp", "C_fixed", "max_iter", "n_perm",
+                                       "patches", "extract_root", "layers")},
+             "input": input_id}, sort_keys=True).encode()).hexdigest()
         for pos in config["perm_positions"]:
             layer = layers[-1] if pos == "last_neutral" else layers[len(layers) // 2]
             tp = time.time()
             pcache = run_dir / "perm_parts"
             pcache.mkdir(exist_ok=True)
-            fp = pcache / f"{pos}__L{layer}.npy"
+            fp = pcache / f"{pos}__L{layer}.npz"
             rng_p = np.random.default_rng(config["seed"])
             Yw = np.stack([exp_of_wsi[rng_p.permutation(n_wsi)] for _ in range(config["n_perm"])])  # (P, n_wsi)
-            fcfg = pcache / f"{pos}__L{layer}.sha256"
             if fp.exists():
-                if fcfg.read_text() != fp_perm:
-                    raise ValueError(f"{fp}: 設定の指紋が今の config.yml と違う。消してから回し直す")
-                oof = np.load(fp)
+                z = np.load(fp)
+                if str(z["cfg"]) != fp_perm:
+                    raise ValueError(f"{fp}: 設定の指紋が今の設定と違う。消してから回し直す")
+                oof = z["oof"]
                 log.info(f"perm {pos} L{layer}: 済みの結果を読む")
             else:
                 X = Xdev(pos, layer, sub)
@@ -369,8 +382,8 @@ def main() -> None:
                         log.info(f"  perm {pos} L{layer}: 外側 {w + 1}/{n_wsi}（{time.time() - tp:.0f}s）")
                 del X, Y
                 torch.cuda.empty_cache()
-                np.save(fp, oof)
-                fcfg.write_text(fp_perm)
+                # 指紋も同じ npz に入れる（別ファイルだと片方だけ残りうる。Neon 第 2 回の指摘 1）
+                save_atomic(fp, np.savez, oof=oof, cfg=fp_perm)
             hits = 0
             for p_ in range(config["n_perm"]):
                 yp = Yw[p_][wsi]
@@ -389,7 +402,10 @@ def main() -> None:
         results["perm_power_ok"] = bool(min(pw.values()) >= 0.8)
         log.info(f"予備の検出力: {pw}（0.8 以上が両方なら同等性を主張してよい: {results['perm_power_ok']}）")
 
-    results["nonfinite_dropped_cols"] = dropped
+    # 落とした列は、途中から再開して Xdev を通らなかった条件でも記録できるよう、表から数え直す
+    results["nonfinite_dropped_cols"] = dropped if nonfinite is None else {
+        f"{pos}__L{layer}": len(nonfinite[v["file"]].get(str(layer), []))
+        for pos, v in config["positions"].items() for layer in layers}
     results["elapsed_s"] = time.time() - t0
     (run_dir / "results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False, default=float))
     complete_run(run_dir)
