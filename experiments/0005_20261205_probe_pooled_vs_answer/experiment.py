@@ -62,6 +62,25 @@ def main() -> None:
     n_layers = feats["probe_neutral"].shape[1]
     log.info(f"loaded features in {time.time() - t0:.0f}s, layers {n_layers}")
 
+    # 有限でない次元を落とす（2026-12-16）。0004 は float16 で保存しており、Gemma 3 27B・MedGemma 27B の深い層には
+    # 上限 65504 を超える「巨大な活性」の次元があって inf になっている。落とす列は tools/scan_nonfinite.py が
+    # 全行・全配列・全層を走査して作った表で決め打ちにする（ラベルは使わない。学習・予測・対照に同じ表を当てる）。
+    nf_path = ex.parent / "nonfinite" / f"{ex.name}.json"
+    assert nf_path.exists(), f"{nf_path} が無い。先に tools/scan_nonfinite.py を流す"
+    nonfinite = json.loads(nf_path.read_text())["files"]
+    dropped = {}
+
+    def Xdev(F, fname, layer):
+        """層 layer の特徴を GPU に載せる。決め打ちの表にある次元は落とす。"""
+        cols = nonfinite.get(fname, {}).get(str(layer), [])
+        x = F[R, layer]
+        if cols:
+            x = np.delete(x, cols, axis=1)
+            dropped[f"{fname}__L{layer}"] = len(cols)
+        X = to_device(x)
+        assert bool(torch.isfinite(X).all()), (fname, layer, "落とした後にも有限でない値がある")
+        return X
+
     tcols = sorted({f"touch__{label_col(l)}" for ls in config["targets"].values() for l in ls})
     PT = pd.read_parquet(config["patch_table"], columns=["slide_id", "patch_idx"] + tcols)
     PT["slide_id"] = PT["slide_id"].astype(str)
@@ -98,8 +117,11 @@ def main() -> None:
 
         specs = [("probe_a", "plain", layers_main), ("probe_a", "hard", layers_main)] + \
                 [(m, "plain", config["layers_secondary"]) for m in ("probe_neutral", "probe_imgmean", "probe_imgmax")]
+        fname_of = {"probe_a": f"last_{task}.npy", "probe_neutral": "last_neutral.npy",
+                    "probe_imgmean": "image_mean.npy", "probe_imgmax": "image_max.npy"}
         for method, negmode, layers in specs:
             F = last_task[task] if method == "probe_a" else feats[method]
+            fname = fname_of[method]
             train_neg = negs["N1"] if negmode == "plain" else negs["N2"]
             usable = (y == 1) | train_neg
             name = method if negmode == "plain" else f"{method}_hard"
@@ -108,7 +130,7 @@ def main() -> None:
             # 内側 CV の表: [fold][layer] -> 各 C の平均 AUROC
             table = {k: {} for k in run_folds}
             for l in layers:
-                X = to_device(F[R, l])
+                X = Xdev(F, fname, l)
                 for k in run_folds:
                     tr_folds = [f for f in range(config["n_folds"]) if f != k]
                     aucs = []
@@ -145,7 +167,7 @@ def main() -> None:
                 sel[te] = test_by_layer[l_star][te]
                 if method == "probe_a" and negmode == "plain":
                     # 対照: 同じ層・C で、学習側のラベルを WSI の中で入れ替える
-                    X = to_device(F[R, l_star])
+                    X = Xdev(F, fname, l_star)
                     tr = np.where(usable & (fold != k))[0]
                     yperm = y.copy()
                     for s_ in np.unique(sid[tr]):
@@ -207,6 +229,8 @@ def main() -> None:
     pd.concat(pred_frames).to_parquet(run_dir / "predictions.parquet", index=False)
     all_results["bootstrap_vs_answer"] = B.to_dict("records")
     all_results["elapsed_s"] = time.time() - t0
+    all_results["nonfinite_dropped"] = {"source": str(nf_path.relative_to(project_root)), "per_feature_layer": dropped,
+                                        "max_cols": max(dropped.values(), default=0)}
     (run_dir / "results.json").write_text(json.dumps(all_results, indent=2, ensure_ascii=False, default=float))
     log.info(json.dumps({t: all_results[t]["summary"]["N1"] for t in config["targets"]}, ensure_ascii=False))
     complete_run(run_dir)
