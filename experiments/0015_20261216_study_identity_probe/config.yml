@@ -1,0 +1,62 @@
+# 0015 試験の身元はモデルのどこで消えるか（docs/design_study_effect.md、段階 1 の承認は 2026-12-16）。
+# 事前登録の主・副の検定には入れない探索的な実験。holdout は読まない。
+#
+# A: 正常実質のパッチで EXP_ID（24 クラス）を多クラス L2 ソフトマックス回帰で当てる。
+#    leave-one-WSI-out（109 回）。C は外側 fold ごとに学習集合の中だけの入れ子 CV で選ぶ。
+#    あわせて C = 1.0 固定の結果も出す。A' = (bacc - 1/24) / (1 - 1/24)。
+# B: 同じ表現での核分裂像・単細胞壊死の WSI 内 AUROC（負例 N1）。
+#    **新たに学習しない**。0005（MLLM）・0007（UNI2-h）の out-of-fold の予測を読み直し、
+#    層ごとに within_wsi_auroc を取り直す。事前登録済みの化合物 5 fold をそのまま使うため。
+# C: k = 50 の近傍で、所見ラベルを共有する割合 ÷ EXP_ID を共有する割合。同じ WSI のパッチは除く。
+# perm: EXP_ID を WSI 単位で入れ替えた帰無の置換 200 回（C = 1.0 固定）。代表 2 条件だけ。
+seed: 0
+extract_root: outputs/0004_20261205_extract_pooled_qwen25vl7b   # PROJECT_ROOT からの相対
+probe0005_root: outputs/0005_20261205_probe_pooled_vs_answer
+uni2h_root: outputs/0007_20261205_uni2h_same_protocol
+uni2h_runs: [folds012, folds34]          # 0007 は外側 fold を 2 本に分けて回してある
+hf_hub_cache: /workspace/filesrv02/honzawa/data/models/hf_hub
+patches: /workspace/filesrv02/honzawa/toxpatho-uni/outputs/0010_20261130_probe_patch_set_all_labels/default/patches.parquet
+images_224: /workspace/filesrv02/honzawa/toxpatho-uni/outputs/0010_20261130_probe_patch_set_all_labels/default/patches_224_uint8.npy
+
+# --model に渡す名前 -> 0004 の変種名。uni2h だけは 0004 を読まず、0007 と同じ取り方で CLS を計算し直す。
+models:
+  qwen25_vl_7b:      size504
+  patho_r1_7b:       patho_r1_7b__size504
+  qwen35_9b:         qwen35_9b__size504
+  qwen35_27b:        qwen35_27b__size504
+  gemma3_27b:        gemma3_27b__size504
+  medgemma_27b:      medgemma_27b__size504
+  gemma4_26b_a4b:    gemma4_26b_a4b__size504
+  medgemma2_26b_a4b: medgemma2_26b_a4b__size504
+# 0004 の配列名 -> 0005 の方式名（B を読み直すときの対応）
+positions:
+  image_mean:   {file: image_mean.npy,   probe: probe_imgmean}
+  image_max:    {file: image_max.npy,    probe: probe_imgmax}
+  last_neutral: {file: last_neutral.npy, probe: probe_neutral}
+layers: linspace8                       # 0005 の layers_secondary と同じ決め方（0 から最後まで 8 点）
+
+# --- A ---
+min_wsi_per_exp: 2                      # WSI が 2 枚以上ある EXP_ID だけ（実測で 24 試験 / 3,598 枚 / 109 WSI）
+C_grid: [0.000001, 0.00001, 0.0001, 0.001, 0.01, 0.1, 1.0, 10.0, 100.0]   # 0005 と同じ
+C_fixed: 1.0
+n_inner_folds: 3                        # 学習側の WSI を試験ごとに 3 つに割る（2 枚しかない試験は内側 CV から外す）
+tie_eps: 0.001                          # 同点なら小さい C（強い正則化）
+max_iter: 300
+n_boot: 2000                            # EXP_ID の中で層別して WSI 単位で復元抽出
+
+# --- B ---
+targets: [mitosis, single_cell_necrosis]
+min_pos_per_wsi: 1
+min_neg_per_wsi: 10
+
+# --- C ---
+knn_k: 50
+label_cols: [task__mitosis, task__single_cell_necrosis, task__inflammatory_infiltrate, task__necrosis_area,
+             task__dark_hepatocytes, task__portal_tract, task__central_vein, task__parenchyma]
+knn_chunk: 512
+
+# --- 帰無の置換（予備の検出力） ---
+n_perm: 200
+delta: 0.05                             # 同等性の幅
+perm_model: medgemma_27b                # 置換はこのモデルだけで回す（設計書どおり）
+perm_positions: [last_neutral, image_mean]   # 代表 2 条件。層は last_neutral が最後、image_mean が中ほど

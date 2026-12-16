@@ -104,3 +104,51 @@ def evaluate_sets(P: pd.DataFrame, score: str, run_folds: list[int], within_wsi_
                 pv.append(roc_auc_score(Qk["y"], Qk[score]))
         summ[neg] = {"within_wsi": float(np.mean(fv)) if fv else float("nan"), "pooled": float(np.mean(pv)) if pv else float("nan")}
     return summ, rows
+
+
+def fit_softmax_multi(X: torch.Tensor, y: torch.Tensor, Cs: list[float], max_iter: int = 300) -> dict:
+    """多クラスの L2 ソフトマックス回帰を、複数の問題について同時に学習する（2026-12-16、0015 の A 用）。
+
+    fit_logreg_multi と同じ作り: 特徴は学習側の平均・標準偏差で標準化し、目的は
+    「平均の交差エントロピー + ||W||^2 / (2*C*n)」。標本の重みは使わない
+    （クラスの偏りは balanced accuracy の側で扱う）。LBFGS は m 本の問題の和を最適化する
+    （fit_logreg_multi と同じく、問題どうしは勾配を共有しないので解は独立だが、
+     線形探索の歩幅は共有される）。
+
+    y が (n,) なら m = len(Cs) 本の C を同時に学習する。
+    y が (m, n) なら m 本のラベル付けを同時に学習する（Cs は長さ 1 か m）。置換検定で使う。
+    戻り値: W は (m, d, k)、b は (m, k)。
+    """
+    n, d = X.shape
+    Y = y if y.ndim == 2 else y.unsqueeze(0).expand(len(Cs), -1)
+    m = Y.shape[0]
+    if len(Cs) not in (1, m):
+        raise ValueError(f"Cs の長さは 1 か {m}")
+    k = int(Y.max().item()) + 1
+    mu, sd = X.mean(0), X.std(0).clamp_min(1e-6)
+    Z = (X - mu) / sd
+    W = torch.zeros(m, d, k, device=X.device, requires_grad=True)
+    b = torch.zeros(m, k, device=X.device, requires_grad=True)
+    opt = torch.optim.LBFGS([W, b], lr=1, max_iter=max_iter, line_search_fn="strong_wolfe",
+                            tolerance_grad=1e-6, tolerance_change=1e-9, history_size=20)
+    lam = torch.tensor([1.0 / (2.0 * C * n) for C in Cs], device=X.device)
+    if len(Cs) == 1:
+        lam = lam.expand(m)
+    Yf = Y.reshape(-1)
+
+    def closure():
+        opt.zero_grad()
+        z = torch.einsum("nd,mdk->mnk", Z, W) + b[:, None, :]
+        ce = torch.nn.functional.cross_entropy(z.reshape(m * n, k), Yf, reduction="none").view(m, n).mean(1)
+        loss = (ce + lam * (W ** 2).sum((1, 2))).sum()
+        loss.backward()
+        return loss
+
+    opt.step(closure)
+    return {"mu": mu, "sd": sd, "W": W.detach(), "b": b.detach()}
+
+
+def predict_softmax(m: dict, X: torch.Tensor) -> torch.Tensor:
+    """(m, n) の予測クラス。"""
+    Z = (X - m["mu"]) / m["sd"]
+    return (torch.einsum("nd,mdk->mnk", Z, m["W"]) + m["b"][:, None, :]).argmax(-1)

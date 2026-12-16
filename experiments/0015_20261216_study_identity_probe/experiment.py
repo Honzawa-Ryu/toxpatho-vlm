@@ -1,0 +1,349 @@
+"""0015 試験の身元はモデルのどこで消えるか。docs/design_study_effect.md（段階 1 承認 2026-12-16）。
+
+A: 正常実質のパッチで EXP_ID（WSI が 2 枚以上ある 24 試験）を多クラス L2 ソフトマックス回帰で当てる。
+   leave-one-WSI-out。C は外側 fold ごとに、その学習集合の中だけの入れ子 CV で選ぶ。C = 1.0 固定も併記。
+B: 同じ表現での核分裂像・単細胞壊死の WSI 内 AUROC（N1）。新たに学習せず、0005・0007 の
+   out-of-fold の予測を読み直して層ごとに取り直す（事前登録済みの化合物 5 fold をそのまま使うため）。
+C: k = 50 の近傍で、所見ラベルを共有する割合 ÷ EXP_ID を共有する割合。同じ WSI のパッチは除く。
+perm: EXP_ID を WSI 単位で入れ替えた帰無の置換 200 回（C = 1.0 固定、代表 2 条件）。予備の検出力。
+
+holdout は読まない。比（A' と B' の比）は取らない。
+"""
+import argparse
+import json
+import logging
+import os
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import yaml
+
+
+def bacc(y_true: np.ndarray, y_pred: np.ndarray, k: int) -> float:
+    """balanced accuracy（その標本に出てくるクラスだけで平均）。"""
+    tot = np.bincount(y_true, minlength=k).astype(float)
+    hit = np.bincount(y_true, weights=(y_pred == y_true).astype(float), minlength=k)
+    m = tot > 0
+    return float((hit[m] / tot[m]).mean())
+
+
+def inner_assign(wsi: np.ndarray, exp: np.ndarray, tr: np.ndarray, n_inner: int, rng) -> np.ndarray:
+    """学習側の行に内側の検証 fold 番号を割り当てる（-1 は検証に使わない）。
+
+    試験ごとに、その試験の学習側の WSI を順に 0..n_inner-1 へ配る。WSI が 1 枚しか残らない試験は
+    内側 CV から外す（設計書: 外側で 1 枚抜くと学習側に 1 枚しか残らない試験があるため）。
+    """
+    a = np.full(len(wsi), -1)
+    for e in np.unique(exp[tr]):
+        ws = np.unique(wsi[tr & (exp == e)])
+        if len(ws) < 2:
+            continue
+        for i, w in enumerate(rng.permutation(ws)):
+            a[wsi == w] = i % n_inner
+    a[~tr] = -1
+    return a
+
+
+def main() -> None:
+    project_root = Path(os.environ["PROJECT_ROOT"])
+    sys.path.insert(0, str(project_root))
+    from lib.output_utils import complete_run, get_run_dir, write_run_metadata
+    from lib.probe import fit_softmax_multi, predict_softmax, to_device
+    from lib.within_wsi_eval import within_wsi_auroc
+
+    import torch
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", required=True, help="config の models の名前、または uni2h")
+    ap.add_argument("--parts", default="auto", help="A,B,C,perm のうち回すもの（auto は A,B,C と、perm_model なら perm）")
+    args = ap.parse_args()
+    config = yaml.safe_load(open(Path(__file__).parent / "config.yml"))
+    parts = ["A", "B", "C"] + (["perm"] if args.model == config["perm_model"] else []) \
+        if args.parts == "auto" else args.parts.split(",")
+    variant_key = args.model if args.parts == "auto" else f"{args.model}__{'_'.join(parts)}"
+    run_dir = Path(get_run_dir(project_root, __file__, variant_key, output_root=os.environ.get("OUTPUT_ROOT")))
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
+                        handlers=[logging.StreamHandler(sys.stdout), logging.FileHandler(run_dir / "experiment.log")])
+    log = logging.getLogger()
+    write_run_metadata(run_dir, exp_name=os.environ["EXP_NAME"], variant_key=variant_key)
+    t0 = time.time()
+    torch.manual_seed(config["seed"])
+    results = {"model": args.model, "parts": parts}
+
+    # --- パッチの表（EXP_ID と所見ラベルはここから）---
+    K = pd.read_parquet(config["patches"])
+    K["slide_id"] = K["slide_id"].astype(str)
+    n_all = len(K)
+
+    # --- 特徴（位置 × 層）---
+    nonfinite, ex = None, None
+    if args.model == "uni2h":
+        # 0007 と同じ取り方で CLS を計算し直す（0004 には入っていないため）。層は 1 つ。
+        import torch.nn.functional as Fn
+        from lib.uni2h import IMAGENET_MEAN, IMAGENET_STD, load_uni2h
+        imgs = np.load(config["images_224"], mmap_mode="r")
+        model = load_uni2h(config["hf_hub_cache"]).to("cuda").eval()
+        mean = torch.tensor(IMAGENET_MEAN, device="cuda").view(1, 3, 1, 1)
+        std = torch.tensor(IMAGENET_STD, device="cuda").view(1, 3, 1, 1)
+        CLS = np.empty((n_all, 1, 1536), dtype=np.float16)
+        for b0 in range(0, n_all, 128):
+            x = torch.from_numpy(np.ascontiguousarray(imgs[b0:b0 + 128])).to("cuda").permute(0, 3, 1, 2).float().div(255)
+            x = (x - mean) / std
+            with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
+                c = model.forward_head(model.forward_features(x))
+            CLS[b0:b0 + len(x), 0] = Fn.normalize(c.float(), dim=1).cpu().numpy().astype(np.float16)
+        del model
+        torch.cuda.empty_cache()
+        feats = {"uni_cls": CLS}
+        layers = [0]
+        log.info(f"UNI2-h CLS {CLS.shape} in {time.time() - t0:.0f}s")
+    else:
+        ex = project_root / config["extract_root"] / config["models"][args.model]
+        index = pd.read_parquet(ex / "index.parquet")
+        index["slide_id"] = index["slide_id"].astype(str)
+        # 0004 の行の並びとパッチの表の並びが同じであることを確かめる（EXP_ID を行番号で結ぶため）
+        if not (index["slide_id"].to_numpy() == K["slide_id"].to_numpy()).all() or \
+           not (index["patch_idx"].to_numpy() == K["patch_idx"].to_numpy()).all():
+            raise ValueError("0004 の index.parquet とパッチの表の行の並びが違う")
+        feats = {p: np.load(ex / v["file"], mmap_mode="r") for p, v in config["positions"].items()}
+        n_layers = feats["last_neutral"].shape[1]
+        if config["layers"] != "linspace8":
+            raise ValueError(config["layers"])
+        layers = sorted({int(round(x)) for x in np.linspace(0, n_layers - 1, 8)})
+        # 有限でない次元の表（0005 と同じ決め打ち。float16 のあふれで inf になる列を落とす）
+        nf_path = project_root / config["extract_root"] / "nonfinite" / f"{ex.name}.json"
+        sys.path.insert(0, str(project_root / "tools"))
+        from scan_nonfinite import table_sha256
+        nf = json.loads(nf_path.read_text())
+        if nf["sha256"] != table_sha256(nf):
+            raise ValueError(f"{nf_path}: sha256 が中身と合わない")
+        if nf["variant"] != ex.name or nf["n_rows"] != n_all:
+            raise ValueError(f"{nf_path}: 変種か行数が違う")
+        nonfinite = nf["files"]
+        log.info(f"{ex.name}: 層 {n_layers}、使う層 {layers}")
+    results["layers"] = layers
+    dropped = {}
+
+    def Xdev(pos: str, layer: int, rows: np.ndarray):
+        """位置 pos・層 layer の特徴を GPU に載せる（決め打ちの表にある次元は落とす）。"""
+        x = np.asarray(feats[pos][rows, layer])
+        if nonfinite is not None:
+            cols = nonfinite[config["positions"][pos]["file"]].get(str(layer), [])
+            if cols:
+                x = np.delete(x, cols, axis=1)
+                dropped[f"{pos}__L{layer}"] = len(cols)
+        X = to_device(x)
+        if not bool(torch.isfinite(X).all()):
+            raise ValueError(f"{pos} 層 {layer}: 列を落とした後にも有限でない値がある")
+        return X
+
+    # --- A の標本（正常実質 × WSI が 2 枚以上ある試験）---
+    par = K["task__parenchyma"].to_numpy()
+    cnt = K[par].groupby("EXP_ID")["slide_id"].nunique()
+    keep_exp = sorted(cnt[cnt >= config["min_wsi_per_exp"]].index)
+    drop_exp = {str(e): int((par & (K["EXP_ID"] == e).to_numpy()).sum()) for e in sorted(cnt[cnt < config["min_wsi_per_exp"]].index)}
+    sub = np.where(par & K["EXP_ID"].isin(keep_exp).to_numpy())[0]
+    exp = pd.Categorical(K["EXP_ID"].to_numpy()[sub], categories=keep_exp).codes.astype(int)
+    wsi, wsi_names = pd.factorize(K["slide_id"].to_numpy()[sub])
+    n_cls, n_wsi, n_sub = len(keep_exp), len(wsi_names), len(sub)
+    exp_of_wsi = np.array([exp[wsi == w][0] for w in range(n_wsi)])
+    if (np.bincount(exp_of_wsi, minlength=n_cls) < config["min_wsi_per_exp"]).any():
+        raise ValueError("WSI が足りない試験が残っている")
+    chance = 1.0 / n_cls
+    results["A_sample"] = {"n_patches": n_sub, "n_exp": n_cls, "n_wsi": n_wsi,
+                           "n_compounds": int(pd.unique(K["compound"].to_numpy()[sub]).size),
+                           "chance": chance, "excluded_exp_patches": drop_exp,
+                           "patches_per_exp": {str(e): int(c) for e, c in zip(keep_exp, np.bincount(exp, minlength=n_cls))}}
+    log.info(f"A の標本: {n_sub} パッチ / {n_cls} 試験 / {n_wsi} WSI、外した試験 {len(drop_exp)} 件")
+
+    # --- ブートストラップの引き直し（EXP_ID の中で層別して WSI 単位で復元抽出）---
+    rows_of_wsi = [np.where(wsi == w)[0] for w in range(n_wsi)]
+
+    def boot_idx(exp_of_wsi_: np.ndarray, rng) -> list:
+        wsi_of_exp = [np.where(exp_of_wsi_ == e)[0] for e in range(n_cls)]
+        out = []
+        for _ in range(config["n_boot"]):
+            pick = np.concatenate([rng.choice(ws, len(ws), replace=True) for ws in wsi_of_exp])
+            out.append(np.concatenate([rows_of_wsi[w] for w in pick]))
+        return out
+
+    def boot_ci(y_true: np.ndarray, y_pred: np.ndarray, idx: list, qs=(2.5, 97.5)) -> tuple:
+        b = np.array([bacc(y_true[i], y_pred[i], n_cls) for i in idx])
+        b = (b - chance) / (1 - chance)
+        return tuple(float(np.percentile(b, q)) for q in qs)
+
+    # --- A ---
+    a_rows, oof_frames = [], []
+    if "A" in parts:
+        yt_all = torch.as_tensor(exp, device="cuda", dtype=torch.long)
+        Cs = list(config["C_grid"])
+        j_fixed = Cs.index(config["C_fixed"])
+        idx_boot = boot_idx(exp_of_wsi, np.random.default_rng(config["seed"]))
+        for pos in feats:
+            for layer in layers:
+                ta = time.time()
+                X = Xdev(pos, layer, sub)
+                oof = {"cv": np.full(n_sub, -1), "fixed": np.full(n_sub, -1)}
+                chosen = []
+                for w in range(n_wsi):
+                    te = wsi == w
+                    tr = ~te
+                    a = inner_assign(wsi, exp, tr, config["n_inner_folds"], np.random.default_rng(config["seed"] * 1000 + w))
+                    sc = np.full((config["n_inner_folds"], len(Cs)), np.nan)
+                    for j in range(config["n_inner_folds"]):
+                        iv = a == j
+                        itr = tr & ~iv
+                        if not iv.any():
+                            continue
+                        m = fit_softmax_multi(X[itr], yt_all[itr], Cs, config["max_iter"])
+                        p = predict_softmax(m, X[iv]).cpu().numpy()
+                        sc[j] = [bacc(exp[iv], p[c], n_cls) for c in range(len(Cs))]
+                    mean = np.nanmean(sc, axis=0)
+                    j_star = int(np.where(mean >= np.nanmax(mean) - config["tie_eps"])[0][0])
+                    m = fit_softmax_multi(X[tr], yt_all[tr], [Cs[j_star], Cs[j_fixed]], config["max_iter"])
+                    p = predict_softmax(m, X[te]).cpu().numpy()
+                    oof["cv"][te], oof["fixed"][te] = p[0], p[1]
+                    chosen.append(Cs[j_star])
+                del X
+                torch.cuda.empty_cache()
+                for scheme in ("cv", "fixed"):
+                    b = bacc(exp, oof[scheme], n_cls)
+                    lo, hi = boot_ci(exp, oof[scheme], idx_boot)
+                    a_rows.append({"model": args.model, "position": pos, "layer": layer, "C_scheme": scheme,
+                                   "bacc": b, "A_prime": (b - chance) / (1 - chance), "ci_lo": lo, "ci_hi": hi,
+                                   "C_mode": float(pd.Series(chosen).mode().iloc[0]) if scheme == "cv" else config["C_fixed"]})
+                    oof_frames.append(pd.DataFrame({"model": args.model, "position": pos, "layer": layer,
+                                                    "C_scheme": scheme, "row": sub, "slide_id": wsi_names[wsi],
+                                                    "exp": exp, "pred": oof[scheme]}))
+                results.setdefault("A_C_chosen", {})[f"{pos}__L{layer}"] = [float(c) for c in chosen]
+                log.info(f"A {pos} L{layer}: A'(cv)={a_rows[-2]['A_prime']:.3f} A'(fixed)={a_rows[-1]['A_prime']:.3f} "
+                         f"({time.time() - ta:.0f}s)")
+        pd.DataFrame(a_rows).to_csv(run_dir / "a_summary.csv", index=False)
+        pd.concat(oof_frames).to_parquet(run_dir / "a_oof.parquet", index=False)
+
+    # --- B（0005・0007 の out-of-fold の予測を読み直す。新たに学習しない）---
+    if "B" in parts:
+        rng_b = np.random.default_rng(config["seed"])
+        b_rows = []
+        if args.model == "uni2h":
+            P = pd.concat([pd.read_parquet(project_root / config["uni2h_root"] / r / "predictions.parquet")
+                           for r in config["uni2h_runs"]])
+            P = P[P["neg_mode"] == "plain"]
+            cols = {("uni_cls", 0): "cls_lr"}
+        else:
+            P = pd.read_parquet(project_root / config["probe0005_root"] / f"{ex.name}__folds01234" / "predictions.parquet")
+            cols = {(pos, l): f"{config['positions'][pos]['probe']}__L{l}" for pos in config["positions"] for l in layers}
+            missing = [c for c in cols.values() if c not in P.columns]
+            if missing:
+                raise ValueError(f"0005 の予測に無い列がある（層の決め方が違う？）: {missing}")
+        P["slide_id"] = P["slide_id"].astype(str)
+        for task in config["targets"]:
+            Pt = P[(P["task"] == task) & ((P["y"] == 1) | P["is_N1"])]
+            for (pos, layer), col in cols.items():
+                vals = []
+                for k in sorted(Pt["fold"].unique()):
+                    pw = within_wsi_auroc(Pt[Pt.fold == k].rename(columns={col: "s"}), "s", "y",
+                                          config["min_pos_per_wsi"], config["min_neg_per_wsi"])
+                    if len(pw):
+                        vals.append(pw.groupby("compound")["auroc"].mean())
+                per_comp = pd.concat(vals).groupby(level=0).mean()
+                auroc = float(per_comp.mean())
+                bs = np.array([rng_b.choice(per_comp.to_numpy(), len(per_comp), replace=True).mean()
+                               for _ in range(config["n_boot"])])
+                b_rows.append({"model": args.model, "task": task, "position": pos, "layer": layer,
+                               "auroc_within_wsi_N1": auroc, "B_prime": (auroc - 0.5) / 0.5,
+                               "n_compounds": int(len(per_comp)),
+                               "ci_lo": float((np.percentile(bs, 2.5) - 0.5) / 0.5),
+                               "ci_hi": float((np.percentile(bs, 97.5) - 0.5) / 0.5)})
+        pd.DataFrame(b_rows).to_csv(run_dir / "b_summary.csv", index=False)
+        log.info(f"B: {len(b_rows)} 行（0005・0007 の予測から取り直し）")
+
+    # --- C（k 近傍。全 9,710 枚、同じ WSI は除く）---
+    if "C" in parts:
+        c_rows = []
+        Lb = torch.as_tensor(K[config["label_cols"]].to_numpy().astype(np.float32), device="cuda")
+        exp_all = torch.as_tensor(pd.factorize(K["EXP_ID"])[0], device="cuda")
+        sid_all = torch.as_tensor(pd.factorize(K["slide_id"])[0], device="cuda")
+        kk = config["knn_k"]
+        for pos in feats:
+            for layer in layers:
+                X = Xdev(pos, layer, np.arange(n_all))
+                X = torch.nn.functional.normalize(X.float(), dim=1)
+                share_lab, share_exp, per_lab = [], [], {c: [] for c in config["label_cols"]}
+                too_few = 0
+                for b0 in range(0, n_all, config["knn_chunk"]):
+                    q = X[b0:b0 + config["knn_chunk"]]
+                    sim = q @ X.T
+                    same = sid_all[b0:b0 + len(q), None] == sid_all[None, :]
+                    avail = (~same).sum(1)
+                    too_few += int((avail < kk).sum())
+                    sim = sim.masked_fill(same, -torch.inf)
+                    nbr = sim.topk(kk, dim=1).indices
+                    ok = avail >= kk
+                    Ln = Lb[nbr]
+                    sl = (Ln * Lb[b0:b0 + len(q), None, :]).sum(-1) > 0
+                    share_lab.append(sl.float().mean(1)[ok])
+                    share_exp.append((exp_all[nbr] == exp_all[b0:b0 + len(q), None]).float().mean(1)[ok])
+                    for i, c in enumerate(config["label_cols"]):
+                        has = (Lb[b0:b0 + len(q), i] > 0) & ok
+                        if has.any():
+                            per_lab[c].append((Ln[:, :, i] > 0).float().mean(1)[has])
+                del X
+                torch.cuda.empty_cache()
+                sl = torch.cat(share_lab).mean().item()
+                se = torch.cat(share_exp).mean().item()
+                c_rows.append({"model": args.model, "position": pos, "layer": layer, "k": kk,
+                               "n_excluded_too_few_neighbors": too_few,
+                               "share_label": sl, "share_exp": se, "ratio": sl / se if se > 0 else float("nan"),
+                               **{f"share__{c}": float(torch.cat(v).mean()) if v else float("nan")
+                                  for c, v in per_lab.items()}})
+                log.info(f"C {pos} L{layer}: label {sl:.3f} / exp {se:.3f} = {c_rows[-1]['ratio']:.2f}")
+        pd.DataFrame(c_rows).to_csv(run_dir / "c_summary.csv", index=False)
+
+    # --- 帰無の置換（予備の検出力）---
+    if "perm" in parts:
+        p_rows = []
+        for pos in config["perm_positions"]:
+            layer = layers[-1] if pos == "last_neutral" else layers[len(layers) // 2]
+            tp = time.time()
+            X = Xdev(pos, layer, sub)
+            rng_p = np.random.default_rng(config["seed"])
+            Yw = np.stack([exp_of_wsi[rng_p.permutation(n_wsi)] for _ in range(config["n_perm"])])  # (P, n_wsi)
+            Y = torch.as_tensor(Yw[:, wsi], device="cuda", dtype=torch.long)                        # (P, n_sub)
+            oof = np.full((config["n_perm"], n_sub), -1)
+            for w in range(n_wsi):
+                te = wsi == w
+                tr = ~te
+                m = fit_softmax_multi(X[tr], Y[:, tr], [config["C_fixed"]], config["max_iter"])
+                oof[:, te] = predict_softmax(m, X[te]).cpu().numpy()
+            del X, Y
+            torch.cuda.empty_cache()
+            hits = 0
+            for p_ in range(config["n_perm"]):
+                yp = Yw[p_][wsi]
+                idx = boot_idx(Yw[p_], np.random.default_rng(config["seed"] * 10000 + p_))
+                lo90, hi90 = boot_ci(yp, oof[p_], idx, qs=(5.0, 95.0))
+                b = (bacc(yp, oof[p_], n_cls) - chance) / (1 - chance)
+                hits += int(hi90 < config["delta"])
+                p_rows.append({"model": args.model, "position": pos, "layer": layer, "perm": p_,
+                               "A_prime": b, "ci90_lo": lo90, "ci90_hi": hi90,
+                               "declares_equivalence": bool(hi90 < config["delta"])})
+            power = hits / config["n_perm"]
+            results.setdefault("perm_power", {})[f"{pos}__L{layer}"] = power
+            log.info(f"perm {pos} L{layer}: 検出力 {power:.3f}（{hits}/{config['n_perm']}、{time.time() - tp:.0f}s）")
+        pd.DataFrame(p_rows).to_csv(run_dir / "perm.csv", index=False)
+        pw = results["perm_power"]
+        results["perm_power_ok"] = bool(min(pw.values()) >= 0.8)
+        log.info(f"予備の検出力: {pw}（0.8 以上が両方なら同等性を主張してよい: {results['perm_power_ok']}）")
+
+    results["nonfinite_dropped_cols"] = dropped
+    results["elapsed_s"] = time.time() - t0
+    (run_dir / "results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False, default=float))
+    complete_run(run_dir)
+
+
+if __name__ == "__main__":
+    main()
