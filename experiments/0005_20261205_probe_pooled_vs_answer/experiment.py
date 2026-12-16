@@ -66,19 +66,32 @@ def main() -> None:
     # 上限 65504 を超える「巨大な活性」の次元があって inf になっている。落とす列は tools/scan_nonfinite.py が
     # 全行・全配列・全層を走査して作った表で決め打ちにする（ラベルは使わない。学習・予測・対照に同じ表を当てる）。
     nf_path = ex.parent / "nonfinite" / f"{ex.name}.json"
-    assert nf_path.exists(), f"{nf_path} が無い。先に tools/scan_nonfinite.py を流す"
-    nonfinite = json.loads(nf_path.read_text())["files"]
+    if not nf_path.exists():
+        raise FileNotFoundError(f"{nf_path} が無い。先に tools/scan_nonfinite.py を流す")
+    sys.path.insert(0, str(project_root / "tools"))
+    from scan_nonfinite import table_sha256
+    nf = json.loads(nf_path.read_text())
+    if nf["sha256"] != table_sha256(nf):
+        raise ValueError(f"{nf_path}: sha256 が中身と合わない")
+    if nf["variant"] != ex.name:
+        raise ValueError(f"{nf_path}: 変種が違う（{nf['variant']} 対 {ex.name}）")
+    if nf["n_rows"] != len(index):
+        raise ValueError(f"{nf_path}: 行数が違う（{nf['n_rows']} 対 {len(index)}）")
+    if set(nf["files"]) != {f.name for f in ex.glob("*.npy")}:
+        raise ValueError(f"{nf_path}: 走査した配列の顔ぶれが今の出力と違う")
+    nonfinite = nf["files"]
     dropped = {}
 
     def Xdev(F, fname, layer):
         """層 layer の特徴を GPU に載せる。決め打ちの表にある次元は落とす。"""
-        cols = nonfinite.get(fname, {}).get(str(layer), [])
+        cols = nonfinite[fname].get(str(layer), [])
         x = F[R, layer]
         if cols:
             x = np.delete(x, cols, axis=1)
-            dropped[f"{fname}__L{layer}"] = len(cols)
+            dropped[f"{fname}__L{layer}"] = cols
         X = to_device(x)
-        assert bool(torch.isfinite(X).all()), (fname, layer, "落とした後にも有限でない値がある")
+        if not bool(torch.isfinite(X).all()):
+            raise ValueError(f"{fname} 層 {layer}: 列を落とした後にも有限でない値がある")
         return X
 
     tcols = sorted({f"touch__{label_col(l)}" for ls in config["targets"].values() for l in ls})
@@ -229,8 +242,9 @@ def main() -> None:
     pd.concat(pred_frames).to_parquet(run_dir / "predictions.parquet", index=False)
     all_results["bootstrap_vs_answer"] = B.to_dict("records")
     all_results["elapsed_s"] = time.time() - t0
-    all_results["nonfinite_dropped"] = {"source": str(nf_path.relative_to(project_root)), "per_feature_layer": dropped,
-                                        "max_cols": max(dropped.values(), default=0)}
+    all_results["nonfinite_dropped"] = {"source": str(nf_path.relative_to(project_root)), "sha256": nf["sha256"],
+                                        "per_feature_layer": dropped,
+                                        "max_cols": max((len(v) for v in dropped.values()), default=0)}
     (run_dir / "results.json").write_text(json.dumps(all_results, indent=2, ensure_ascii=False, default=float))
     log.info(json.dumps({t: all_results[t]["summary"]["N1"] for t in config["targets"]}, ensure_ascii=False))
     complete_run(run_dir)
