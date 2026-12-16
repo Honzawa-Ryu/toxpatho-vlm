@@ -103,6 +103,14 @@ def main() -> None:
     K = pd.read_parquet(config["patches"])
     K["slide_id"] = K["slide_id"].astype(str)
     n_all = len(K)
+    # パッチの表は、パスが同じままでも中身（行の並び・EXP_ID・所見ラベル）が変わりうる。
+    # 再開キャッシュの照合に使うため、実際に読む列の中身から指紋を作る（2026-12-17、Astra の指摘 4）。
+    h_ = hashlib.sha256()
+    for c_ in ["slide_id", "patch_idx", "EXP_ID", "compound"] + list(config["label_cols"]) + ["task__parenchyma"]:
+        h_.update(c_.encode())
+        h_.update(np.ascontiguousarray(K[c_].to_numpy().astype(str) if K[c_].dtype == object
+                                       else K[c_].to_numpy()).tobytes())
+    patches_id = h_.hexdigest()
 
     # --- 特徴（位置 × 層）---
     nonfinite, ex = None, None
@@ -126,7 +134,7 @@ def main() -> None:
         feats = {"uni_cls": CLS}
         layers = [0]
         st_ = Path(config["images_224"]).stat()
-        input_id = f"uni2h:{config['images_224']}:{st_.st_size}:{st_.st_mtime_ns}"
+        input_id = f"uni2h:{config['images_224']}:{st_.st_size}:{st_.st_mtime_ns}:K={patches_id}"
         log.info(f"UNI2-h CLS {CLS.shape} in {time.time() - t0:.0f}s")
     else:
         ex = project_root / config["extract_root"] / config["models"][args.model]
@@ -153,7 +161,7 @@ def main() -> None:
         nonfinite = nf["files"]
         st_ = [(v["file"], (ex / v["file"]).stat().st_size, (ex / v["file"]).stat().st_mtime_ns)
                for v in config["positions"].values()]
-        input_id = f"{ex.name}:{nf['sha256']}:{st_}"   # 同じパスで中身を差し替えても気づけるように
+        input_id = f"{ex.name}:{nf['sha256']}:{st_}:K={patches_id}"   # 同じパスで中身を差し替えても気づけるように
         log.info(f"{ex.name}: 層 {n_layers}、使う層 {layers}")
     results["layers"] = layers
     dropped = {}
@@ -410,6 +418,7 @@ def main() -> None:
                 if str(z["cfg"]) != fp_perm:
                     raise ValueError(f"{fp}: 設定の指紋が今の設定と違う。消してから回し直す")
                 oof = z["oof"]
+                conv_p = json.loads(str(z["conv"]))
                 log.info(f"perm {pos} L{layer}: 済みの結果を読む")
             else:
                 X = Xdev(pos, layer, sub)
@@ -430,7 +439,7 @@ def main() -> None:
                 del X, Y
                 torch.cuda.empty_cache()
                 # 指紋も同じ npz に入れる（別ファイルだと片方だけ残りうる。Neon 第 2 回の指摘 1）
-                save_atomic(fp, np.savez, oof=oof, cfg=fp_perm)
+                save_atomic(fp, np.savez, oof=oof, cfg=fp_perm, conv=json.dumps(conv_p))
             hits = 0
             for p_ in range(config["n_perm"]):
                 yp = Yw[p_][wsi]
@@ -443,8 +452,7 @@ def main() -> None:
                                "declares_equivalence": bool(hi90 < config["delta"])})
             power = hits / config["n_perm"]
             results.setdefault("perm_power", {})[f"{pos}__L{layer}"] = power
-            if fp.exists() and "conv_p" in dir():
-                results.setdefault("perm_convergence", {})[f"{pos}__L{layer}"] = conv_p
+            results.setdefault("perm_convergence", {})[f"{pos}__L{layer}"] = conv_p
             log.info(f"perm {pos} L{layer}: 検出力 {power:.3f}（{hits}/{config['n_perm']}、{time.time() - tp:.0f}s）")
         pd.DataFrame(p_rows).to_csv(run_dir / "perm.csv", index=False)
         pw = results["perm_power"]

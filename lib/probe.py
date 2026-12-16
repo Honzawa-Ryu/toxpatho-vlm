@@ -119,7 +119,11 @@ def fit_softmax(X: torch.Tensor, y: torch.Tensor, C: float, max_iter: int = 300)
     2026-12-16 に実測、Neon の指摘）。速さより一致を取る。
     """
     n, d = X.shape
-    k = int(y.max().item()) + 1
+    # 学習側に出てくるクラスだけを 0..k-1 に詰め直す（2026-12-17、Astra の指摘 2）。
+    # y.max()+1 のままだと、途中に欠番のあるラベル付けで、学習側に 1 例も無いクラスの
+    # 列が重み 0・切片 0 のまま残り、予測で選ばれうる。classes で元の番号に戻す。
+    classes, yk = torch.unique(y, return_inverse=True)
+    k = int(classes.numel())
     mu, sd = X.mean(0), X.std(0).clamp_min(1e-6)
     Z = (X - mu) / sd
     W = torch.zeros(d, k, device=X.device, requires_grad=True)
@@ -130,22 +134,25 @@ def fit_softmax(X: torch.Tensor, y: torch.Tensor, C: float, max_iter: int = 300)
 
     def closure():
         opt.zero_grad()
-        loss = torch.nn.functional.cross_entropy(Z @ W + b, y) + lam * (W ** 2).sum()
+        loss = torch.nn.functional.cross_entropy(Z @ W + b, yk) + lam * (W ** 2).sum()
         loss.backward()
         return loss
 
     opt.step(closure)
-    # 収束の記録（2026-12-16、Astra の指摘 5）。LBFGS が state に残した値を読むだけなので、
-    # 目的関数をもう一度評価する手間は要らない。
+    # 収束の記録（2026-12-17、Astra の指摘 1）。LBFGS が state に残す prev_flat_grad・prev_loss は
+    # 最後の更新より前の値なので、最終の点でもう一度だけ評価して勾配と目的関数を測る
+    # （1 回の順伝播・逆伝播で、300 反復に対しては無視できる）。
     st = opt.state[opt._params[0]]
-    g = st.get("prev_flat_grad")
-    return {"mu": mu, "sd": sd, "W": W.detach(), "b": b.detach(),
+    final = closure()
+    gn = torch.cat([W.grad.reshape(-1), b.grad.reshape(-1)]).norm()
+    opt.zero_grad(set_to_none=True)
+    return {"mu": mu, "sd": sd, "W": W.detach(), "b": b.detach(), "classes": classes,
             "n_iter": int(st.get("n_iter", -1)),
             "hit_max_iter": bool(st.get("n_iter", -1) >= max_iter),
-            "grad_norm": float(g.norm()) if g is not None else float("nan"),
-            "loss": float(st["prev_loss"]) if "prev_loss" in st else float("nan")}
+            "grad_norm": float(gn), "loss": float(final)}
 
 
 def predict_softmax(m: dict, X: torch.Tensor) -> torch.Tensor:
-    """(n,) の予測クラス。"""
-    return (((X - m["mu"]) / m["sd"]) @ m["W"] + m["b"]).argmax(-1)
+    """(n,) の予測クラス（元のラベル番号で返す）。"""
+    j = (((X - m["mu"]) / m["sd"]) @ m["W"] + m["b"]).argmax(-1)
+    return m["classes"][j]
