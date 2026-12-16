@@ -6,6 +6,10 @@
 
 - **結果のまとめは `docs/report.md`**（結果が出るたびに書き足す。結論の確定には Neon と Astra の承認が要る）。
 
+- **2026-12-16: `docs/report.md` の段階 3（結果の解釈・結論）が Neon・Astra の両方から承認されました**（コミット `5c2015e`）。3 往復で、記録は `docs/reviews/2026-12-16_report_gemma_results_{request,1_neon,1_astra,2_request,2_neon,2_astra,3_request,3_neon,3_astra}.md` です。主な修正は、(1) Gemma 系を「事前登録の判定の対象外」としていた誤りの訂正（判定規則は Gemma 系にも当たる。いまは 0006 未実装で 0009 が回せないため未判定）、(2) 組 A・組 B の対応差と 95% 区間の追加（20 比較中、0 をまたがないのは 3 つだけ）、(3) 過剰解釈の削除、(4) 図 2・3・4・6 の修正です。
+- 図は `docs/figures/*.png`（`tools/report_figures.py` で生成）。図入りの 1 枚 HTML は `docs/report.html`（`tools/report_html.py`）。
+- Gemma 系 7 変種の 0005（5 fold）は完了（29966・29967・29969〜29972・29979）。次は 0006・0008 の Gemma 対応の実装 → レビュー → 投入。これが済むまで Gemma 系は未判定のままです。
+
 - 計画は `docs/plan.md` の v0.4。関連研究は `docs/related_work_mllm_internal.md`。事前登録は `docs/preregistration.md`（週 1 の結果で固定済み）。
 - クラスタの置き場は `/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm`（WSL から rsync。手元が正）。
 - 計算場所（本人の決定、2026-12-09）: ほかのリポジトリは Andre に移ったが、このリポジトリは Grace を使うため filesrv02 に残し、今まで通り Creator・Grace で動かす。Andre（andre01）が空いていればそちらも使う（その場合は必要なファイルを `/workspace/andre01/honzawa/` 側にそろえる。Andre からは filesrv02 が見えない）。toxpatho-uni は `/workspace/filesrv02/honzawa/toxpatho-uni`、patch-prototype-making は `02-playground/` の下。
