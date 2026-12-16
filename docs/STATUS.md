@@ -16,7 +16,8 @@
   - `experiments/0006_.../check_device_parity.py` にも同じ Gemma の扱いを入れました。
   - 0004 の記録から分かっている諸元: Gemma 3 系は 62 層・5376 次元・画像トークン 256、Gemma 4 系は 30 層・2816 次元・画像トークン 256（`max_soft_tokens: 280` でも実際は 256）。1 層ぶんの T は Gemma 3 系で約 26.7 GB、Gemma 4 系で約 14.0 GB です。
   - **0005 の float16 のあふれは 0006 では起きません**。0006 は L2 正規化してから float16 にするためです。
-  - **残っている課題**: (1) 動作確認のジョブをまだ流していません（`check_device_parity.py --n 8` を Gemma 3 系・Gemma 4 系で 1 本ずつ）。(2) 0009 を 0005 の「書式なし」の変種に当てるとき、0006 の変種名を書式ありのほうに向ける仕組みがまだありません。(3) 投入の資源と fold の分け方（27B は Qwen3.5-27B と同じく `01`・`23`・`4` に分けるかなど）は未決です。
+  - **動作確認（ジョブ 30015、medium-grace / grace01、20 分、2026-12-16）は通りました**。`check_device_parity.py --n 8` を Gemma 3 27B（dense、層 0・15・31・47・62）と Gemma 4 26B-A4B（MoE、層 0・8・15・22・30）で流し、どちらも 8 枚 × 256 トークンが取れました（次元は 5376 と 2816）。GPU の最大使用量は 59.0 GB と 52.2 GB で、どちらも GB10（grace01）1 枚に収まります。結果は判断に使わないので npz と使い捨ての sbatch は消しました。ログは `logs/parity/30015_smoke_gemma.out` です。MedGemma 27B と MedGemma 2 は、それぞれ同じ構造・同じ設定なので経路は同じです。
+  - **残っている課題**: (1) 0009 を 0005 の「書式なし」の変種に当てるとき、0006 の変種名を書式ありのほうに向ける仕組みがまだありません。(3) 投入の資源と fold の分け方（27B は Qwen3.5-27B と同じく `01`・`23`・`4` に分けるかなど）は未決です。
 
 - 計画は `docs/plan.md` の v0.4。関連研究は `docs/related_work_mllm_internal.md`。事前登録は `docs/preregistration.md`（週 1 の結果で固定済み）。
 - クラスタの置き場は `/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm`（WSL から rsync。手元が正）。
