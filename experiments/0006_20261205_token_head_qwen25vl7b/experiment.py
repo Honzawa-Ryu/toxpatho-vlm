@@ -145,7 +145,16 @@ def main() -> None:
     results, per_wsi_rows, inner_rows, pred_frames = {}, [], [], []
     for task, labels in config["targets"].items():
         fm = pd.read_csv(config["folds"]["single_cell_necrosis" if task == "single_cell_necrosis" else "default"]).set_index("compound")["fold"]
+        # 分割の検査（2026-12-16、Astra のレビュー）。黙って欠損を受け入れないよう、学習の前に止める。
+        assert fm.index.is_unique, f"{task}: 化合物が fold の表に重複している"
+        assert set(fm.unique()) <= set(range(config["n_folds"])), f"{task}: fold が範囲外 {sorted(fm.unique())}"
+        miss = sorted(set(K["compound"]) - set(fm.index))
+        assert not miss, f"{task}: fold の表に無い化合物 {miss}"
         fold = K["compound"].map(fm).to_numpy()
+        assert pd.notna(fold).all(), f"{task}: fold が欠損した行がある"
+        sid_fold = pd.DataFrame({"slide_id": sid_all, "fold": fold}).groupby("slide_id")["fold"].nunique()
+        assert (sid_fold == 1).all(), f"{task}: WSI が複数の fold にまたがる {sid_fold[sid_fold > 1].to_dict()}"
+        log.info(f"{task}: fold ごとの化合物 {pd.Series(fold).groupby(fold).size().to_dict()}")
         co = KT[[f"touch__{label_col(l)}" for l in labels]].fillna(False).any(axis=1).to_numpy()
         S = eval_sets(K, task, config["other_tasks"], co)
         y = S["pos"].astype(int)
@@ -187,6 +196,8 @@ def main() -> None:
     import transformers
     results["env"] = {"transformers": transformers.__version__, "venv_flavor": os.environ.get("VENV_FLAVOR", "")}
     (run_dir / "results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False, default=float))
+    log.info("GPU のピーク使用量 " + ", ".join(f"cuda:{i} {torch.cuda.max_memory_allocated(i) / 1024 ** 3:.1f} GB"
+                                              for i in range(torch.cuda.device_count())))
     complete_run(run_dir)
 
 
