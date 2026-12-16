@@ -14,6 +14,7 @@ Gemma 3 27B と MedGemma 27B の深い層に、float16 の上限（65504）を�
 使い方（ジョブの中で）:
   python tools/scan_nonfinite.py --variant gemma3_27b__size504
   python tools/scan_nonfinite.py --variant gemma3_27b__size504 --chunk 512 --force
+  python tools/scan_nonfinite.py --variant qwen35_27b__size504 --expect-clean   # 1 本でも見つかれば異常終了
 """
 
 from __future__ import annotations
@@ -57,6 +58,8 @@ def main() -> None:
     p.add_argument("--variant", required=True)
     p.add_argument("--chunk", type=int, default=256, help="一度に読む行数")
     p.add_argument("--force", action="store_true", help="既にある表を上書きする")
+    p.add_argument("--expect-clean", action="store_true",
+                   help="有限でない次元が 1 本でもあれば、表を書いたうえで異常終了する（本流 4 モデル用）")
     a = p.parse_args()
     if a.chunk <= 0:
         raise ValueError(f"--chunk は 1 以上: {a.chunk}")
@@ -91,6 +94,9 @@ def main() -> None:
     out_path.parent.mkdir(exist_ok=True)
     out_path.write_text(json.dumps(out, indent=2))
     print(json.dumps({k: v for k, v in out.items() if k != "files"}, ensure_ascii=False), flush=True)
+    if a.expect_clean and out["n_dropped_max"] > 0:
+        raise SystemExit(f"{a.variant}: 有限でない次元が見つかった（最大 {out['n_dropped_max']} 本）。"
+                         "この変種は清浄な前提なので止める。既存の結果の読み直しが要る")
 
 
 if __name__ == "__main__":
