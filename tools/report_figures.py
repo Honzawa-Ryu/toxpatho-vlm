@@ -85,15 +85,18 @@ def fig1_auroc():
     save(fig, "fig1_rq1_auroc")
 
 
+# 判定ごとの色と印。色だけに頼らないよう印も変える。
+VERDICT = {"支持": (C["blue"], "o"), "保留": (C["orange"], "s"),
+           "基準に届かない": (C["vermillion"], "^"), "—": (C["grey"], "o")}
+
+
 def _forest(ax, rows, labels, title, xlim=None, stars=None):
     """rows: (diff, lo, hi, 判定) の列。上から順に描く。stars は ★ を付ける行の番号。"""
-    col = {"支持": C["blue"], "保留": C["orange"], "基準に届かない": C["vermillion"],
-           "—": C["grey"]}
     y = list(range(len(rows)))[::-1]
     for yy, (d, lo, hi, v) in zip(y, rows):
-        c = col.get(v, C["grey"])
+        c, mk = VERDICT.get(v, (C["grey"], "o"))
         ax.plot([lo, hi], [yy, yy], color=c, lw=1.6, solid_capstyle="butt")
-        ax.plot([d], [yy], "o", color=c, ms=4.5)
+        ax.plot([d], [yy], mk, color=c, ms=4.5)
     ax.axvline(0, color=C["black"], lw=0.8)
     ax.axvline(0.05, color=C["black"], lw=0.8, ls=":")
     ax.set_yticks(y)
@@ -126,9 +129,9 @@ def fig2_forest():
         _forest(ax, rows, labels, tj, xlim=(-0.12, 0.38), stars=stars)
         ax.set_xlabel("プローブ (a) − 回答スコア（AUROC の差）")
     axes[1].tick_params(labelleft=False)
-    handles = [plt.Line2D([], [], color=c, marker="o", ms=4.5, lw=1.6, label=k)
-               for k, c in [("支持", C["blue"]), ("保留", C["orange"]),
-                            ("基準に届かない", C["vermillion"])]]
+    handles = [plt.Line2D([], [], color=VERDICT[k][0], marker=VERDICT[k][1], ms=4.5,
+                          lw=1.6, label=k)
+               for k in ("支持", "保留", "基準に届かない")]
     handles.append(plt.Line2D([], [], color=C["black"], lw=0.8, ls=":", label="判定の基準 +0.05"))
     fig.legend(handles=handles, loc="outside lower center", ncol=4, frameon=False)
     fig.suptitle("図 2　プローブは答えをどれだけ上回るか（化合物を等重みにした差、95% 区間）\n"
@@ -154,6 +157,7 @@ def fig3_layer():
         ax.set_xlabel("層の深さ（最終層を 1 とした割合）")
         ax.set_title(tj)
     axes[0].set_ylabel("WSI 内 AUROC")
+    axes[0].set_ylim(0.5, 1.0)  # 偶然の 0.5 を下端にする（切り取らない）
     fig.legend(loc="outside lower center", ncol=2, frameon=False)
     fig.suptitle("図 3　層ごとの分類の成績（画像トークンのヘッド、学習時の負例は plain）",
                  fontsize=10)
@@ -167,7 +171,7 @@ def fig4_rq2():
     keys = [("hit", "当たり（20 px 以内）", C["blue"]),
             ("inside", "ポリゴンの内側", C["skyblue"]),
             ("prior_hit", "対照: 事前分布", C["grey"]),
-            ("tissue_hit", "対照: 組織の重心", C["orange"]),
+            ("tissue_hit", "対照: 組織内の一様", C["orange"]),
             ("center_hit", "対照: 画像の中心", C["vermillion"])]
     fig, axes = plt.subplots(1, 2, figsize=(7.6, 3.2), layout="constrained", sharey=True)
     for ax, (task, tj) in zip(axes, TASKS):
@@ -238,7 +242,7 @@ def fig6_gemma():
         ax.set_xlabel("プローブ (a) − 回答スコア（AUROC の差）")
     axes[1].tick_params(labelleft=False)
     handles = [plt.Line2D([], [], color=C["grey"], marker="o", ms=4.5, lw=1.6,
-                          label="判定は保留（0006・0009 が未了）"),
+                          label="未判定（0006・0009 が未了）"),
                plt.Line2D([], [], color=C["black"], lw=0.8, ls=":", label="判定の基準 +0.05")]
     fig.legend(handles=handles, loc="outside lower center", ncol=2, frameon=False)
     fig.suptitle("図 6　Gemma 系（事後に足した群）の 0005（5 fold、95% 区間）", fontsize=10)

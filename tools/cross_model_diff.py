@@ -5,8 +5,14 @@
 （2,000 回、既定のシード 0）で区間を出す。モデル間で共通の化合物だけを使う。
 
 使い方:
+  # 0009 の 4 モデルで「プローブ (a) − 回答スコア」を比べる
   python3 tools/cross_model_diff.py --root outputs/0009_20261206_aggregate_5fold \
       --task single_cell_necrosis --neg N1
+
+  # 指定した 2 つ以上の実行を、同じ指標の水準で比べる（0005 の組 A・組 B など）
+  python3 tools/cross_model_diff.py --method answer --task mitosis --neg N1 \
+      --runs "Gemma 4=outputs/0005_.../gemma4_26b_a4b__size504__folds01234" \
+             "MedGemma 2=outputs/0005_.../medgemma2_26b_a4b__size504__folds01234"
 """
 
 from __future__ import annotations
@@ -26,12 +32,18 @@ MODELS = {
 }
 
 
+def per_compound_auroc(per_wsi: pd.DataFrame, task: str, neg: str, method: str) -> pd.Series:
+    """化合物ごとの AUROC。WSI → 化合物 → fold の順に平均する。"""
+    d = per_wsi[(per_wsi.task == task) & (per_wsi.neg == neg) & (per_wsi.method == method)]
+    assert len(d), f"該当なし: {task} {neg} {method}"
+    by_fold = d.groupby(["fold", "compound"], as_index=False).auroc.mean()
+    return by_fold.groupby("compound").auroc.mean()
+
+
 def per_compound_diff(per_wsi: pd.DataFrame, task: str, neg: str, a: str, b: str) -> pd.Series:
-    """化合物ごとの (a − b)。WSI → 化合物 → fold の順に平均する。"""
-    d = per_wsi[(per_wsi.task == task) & (per_wsi.neg == neg) & (per_wsi.method.isin([a, b]))]
-    by_fold = d.groupby(["method", "fold", "compound"], as_index=False).auroc.mean()
-    by_comp = by_fold.groupby(["method", "compound"], as_index=False).auroc.mean()
-    w = by_comp.pivot(index="compound", columns="method", values="auroc").dropna()
+    """化合物ごとの (a − b)。"""
+    w = pd.concat({a: per_compound_auroc(per_wsi, task, neg, a),
+                   b: per_compound_auroc(per_wsi, task, neg, b)}, axis=1).dropna()
     return w[a] - w[b]
 
 
@@ -44,7 +56,11 @@ def boot_ci(x: np.ndarray, n: int = 2000, seed: int = 0) -> tuple[float, float, 
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--root", required=True, type=Path)
+    p.add_argument("--root", type=Path, help="0009 の集計ディレクトリ（4 モデルを自動で読む）")
+    p.add_argument("--runs", nargs="+", default=None,
+                   help="'表示名=per_wsi.csv のあるディレクトリ' を 2 つ以上")
+    p.add_argument("--method", default=None,
+                   help="--runs のとき、比べる指標（answer, probe_a など）")
     p.add_argument("--task", default="single_cell_necrosis")
     p.add_argument("--neg", default="N1")
     p.add_argument("--a", default="probe_a")
@@ -53,18 +69,32 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=0)
     a = p.parse_args()
 
-    per_model = {}
-    for key, name in MODELS.items():
-        f = a.root / key / "per_wsi.csv"
-        assert f.exists(), f
-        per_model[name] = per_compound_diff(pd.read_csv(f), a.task, a.neg, a.a, a.b)
+    if (a.root is None) == (a.runs is None):
+        p.error("--root か --runs のどちらか一方を指定してください")
 
-    print(f"# {a.task} {a.neg}: {a.a} − {a.b}")
+    per_model = {}
+    if a.runs:
+        if not a.method:
+            p.error("--runs には --method が要ります")
+        for spec in a.runs:
+            name, _, path = spec.partition("=")
+            f = Path(path) / "per_wsi.csv"
+            assert f.exists(), f
+            per_model[name] = per_compound_auroc(pd.read_csv(f), a.task, a.neg, a.method)
+        head = f"# {a.task} {a.neg}: {a.method} の水準"
+    else:
+        for key, name in MODELS.items():
+            f = a.root / key / "per_wsi.csv"
+            assert f.exists(), f
+            per_model[name] = per_compound_diff(pd.read_csv(f), a.task, a.neg, a.a, a.b)
+        head = f"# {a.task} {a.neg}: {a.a} − {a.b}"
+
+    print(head)
     for name, s in per_model.items():
         m, lo, hi = boot_ci(s.to_numpy(), a.boot, a.seed)
         print(f"{name:16s} n={len(s):3d}  {m:+.3f} [{lo:+.3f}, {hi:+.3f}]")
 
-    print("\n# モデル間の対応差（共通の化合物のみ）")
+    print("\n# 対応差（共通の化合物のみ）")
     for x, y in itertools.combinations(per_model, 2):
         w = pd.concat({x: per_model[x], y: per_model[y]}, axis=1).dropna()
         m, lo, hi = boot_ci((w[x] - w[y]).to_numpy(), a.boot, a.seed)
