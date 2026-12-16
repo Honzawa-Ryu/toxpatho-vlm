@@ -135,7 +135,15 @@ def fit_softmax(X: torch.Tensor, y: torch.Tensor, C: float, max_iter: int = 300)
         return loss
 
     opt.step(closure)
-    return {"mu": mu, "sd": sd, "W": W.detach(), "b": b.detach()}
+    # 収束の記録（2026-12-16、Astra の指摘 5）。LBFGS が state に残した値を読むだけなので、
+    # 目的関数をもう一度評価する手間は要らない。
+    st = opt.state[opt._params[0]]
+    g = st.get("prev_flat_grad")
+    return {"mu": mu, "sd": sd, "W": W.detach(), "b": b.detach(),
+            "n_iter": int(st.get("n_iter", -1)),
+            "hit_max_iter": bool(st.get("n_iter", -1) >= max_iter),
+            "grad_norm": float(g.norm()) if g is not None else float("nan"),
+            "loss": float(st["prev_loss"]) if "prev_loss" in st else float("nan")}
 
 
 def predict_softmax(m: dict, X: torch.Tensor) -> torch.Tensor:

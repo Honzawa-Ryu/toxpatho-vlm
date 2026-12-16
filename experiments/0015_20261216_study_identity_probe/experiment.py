@@ -31,6 +31,22 @@ def save_atomic(path: Path, fn, **kw) -> None:
     os.replace(tmp, path)
 
 
+def note_conv(c: dict, m: dict) -> dict:
+    """LBFGS の収束を数えておく（2026-12-16、Astra の指摘 5）。反復上限に当たった回数と勾配の最大値。"""
+    c["n_fits"] += 1
+    c["hit_max_iter"] += int(m["hit_max_iter"])
+    c["max_n_iter"] = max(c["max_n_iter"], m["n_iter"])
+    if np.isfinite(m["grad_norm"]):
+        c["max_grad_norm"] = max(c["max_grad_norm"], m["grad_norm"])
+    else:
+        c["nonfinite_grad"] += 1
+    return c
+
+
+def new_conv() -> dict:
+    return {"n_fits": 0, "hit_max_iter": 0, "max_n_iter": 0, "max_grad_norm": 0.0, "nonfinite_grad": 0}
+
+
 def bacc(y_true: np.ndarray, y_pred: np.ndarray, k: int) -> float:
     """balanced accuracy（その標本に出てくるクラスだけで平均）。"""
     tot = np.bincount(y_true, minlength=k).astype(float)
@@ -40,10 +56,11 @@ def bacc(y_true: np.ndarray, y_pred: np.ndarray, k: int) -> float:
 
 
 def inner_assign(wsi: np.ndarray, exp: np.ndarray, tr: np.ndarray, n_inner: int, rng) -> np.ndarray:
-    """学習側の行に内側の検証 fold 番号を割り当てる（-1 は検証に使わない）。
+    """学習側の行に内側の検証 fold 番号を割り当てる（-1 は内側 CV に使わない）。
 
-    試験ごとに、その試験の学習側の WSI を順に 0..n_inner-1 へ配る。WSI が 1 枚しか残らない試験は
-    内側 CV から外す（設計書: 外側で 1 枚抜くと学習側に 1 枚しか残らない試験があるため）。
+    試験ごとに、その試験の学習側の WSI を順に 0..n_inner-1 へ配る。学習側に WSI が 1 枚しか
+    残らない試験は、**内側 CV の学習からも検証からも外す**（設計書の「WSI が 2 枚の試験はその外側
+    fold の内側 CV から外す」の字義どおり。2026-12-16、Astra の指摘 2。以前は検証からだけ外していた）。
     """
     a = np.full(len(wsi), -1)
     for e in np.unique(exp[tr]):
@@ -97,18 +114,19 @@ def main() -> None:
         model = load_uni2h(config["hf_hub_cache"]).to("cuda").eval()
         mean = torch.tensor(IMAGENET_MEAN, device="cuda").view(1, 3, 1, 1)
         std = torch.tensor(IMAGENET_STD, device="cuda").view(1, 3, 1, 1)
-        CLS = np.empty((n_all, 1, 1536), dtype=np.float16)
+        CLS = np.empty((n_all, 1, 1536), dtype=np.float32)   # 0007 と同じ精度（2026-12-16、Astra の指摘 3）
         for b0 in range(0, n_all, 128):
             x = torch.from_numpy(np.ascontiguousarray(imgs[b0:b0 + 128])).to("cuda").permute(0, 3, 1, 2).float().div(255)
             x = (x - mean) / std
             with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
                 c = model.forward_head(model.forward_features(x))
-            CLS[b0:b0 + len(x), 0] = Fn.normalize(c.float(), dim=1).cpu().numpy().astype(np.float16)
+            CLS[b0:b0 + len(x), 0] = Fn.normalize(c.float(), dim=1).cpu().numpy()
         del model
         torch.cuda.empty_cache()
         feats = {"uni_cls": CLS}
         layers = [0]
-        input_id = "uni2h"   # 途中から再開するときの指紋に入れる入力の識別子
+        st_ = Path(config["images_224"]).stat()
+        input_id = f"uni2h:{config['images_224']}:{st_.st_size}:{st_.st_mtime_ns}"
         log.info(f"UNI2-h CLS {CLS.shape} in {time.time() - t0:.0f}s")
     else:
         ex = project_root / config["extract_root"] / config["models"][args.model]
@@ -133,7 +151,9 @@ def main() -> None:
         if nf["variant"] != ex.name or nf["n_rows"] != n_all:
             raise ValueError(f"{nf_path}: 変種か行数が違う")
         nonfinite = nf["files"]
-        input_id = f"{ex.name}:{nf['sha256']}"   # 途中から再開するときの指紋に入れる入力の識別子
+        st_ = [(v["file"], (ex / v["file"]).stat().st_size, (ex / v["file"]).stat().st_mtime_ns)
+               for v in config["positions"].values()]
+        input_id = f"{ex.name}:{nf['sha256']}:{st_}"   # 同じパスで中身を差し替えても気づけるように
         log.info(f"{ex.name}: 層 {n_layers}、使う層 {layers}")
     results["layers"] = layers
     dropped = {}
@@ -211,11 +231,12 @@ def main() -> None:
                     if str(z["cfg"]) != fp_cfg:
                         raise ValueError(f"{f_}: 設定の指紋が今の設定と違う。消してから回し直す")
                     oof, chosen = {"cv": z["cv"], "fixed": z["fixed"]}, list(z["chosen"])
+                    conv = json.loads(str(z["conv"]))
                     log.info(f"A {pos} L{layer}: 済みの結果を読む")
                 else:
                     X = Xdev(pos, layer, sub)
                     oof = {"cv": np.full(n_sub, -1), "fixed": np.full(n_sub, -1)}
-                    chosen = []
+                    chosen, conv = [], new_conv()
                     for w in range(n_wsi):
                         te = wsi == w
                         tr = ~te
@@ -223,16 +244,18 @@ def main() -> None:
                         sc = np.full((config["n_inner_folds"], len(Cs)), np.nan)
                         for j in range(config["n_inner_folds"]):
                             iv = a == j
-                            itr = tr & ~iv
+                            itr = (a >= 0) & ~iv       # 内側 CV に使える行だけ（a == -1 は外す）
                             if not iv.any():
                                 continue
                             for c, C_ in enumerate(Cs):
                                 m = fit_softmax(X[itr], yt_all[itr], C_, config["max_iter"])
+                                note_conv(conv, m)
                                 sc[j, c] = bacc(exp[iv], predict_softmax(m, X[iv]).cpu().numpy(), n_cls)
                         mean = np.nanmean(sc, axis=0)
                         j_star = int(np.where(mean >= np.nanmax(mean) - config["tie_eps"])[0][0])
                         for scheme, C_ in (("cv", Cs[j_star]), ("fixed", config["C_fixed"])):
                             m = fit_softmax(X[tr], yt_all[tr], C_, config["max_iter"])
+                            note_conv(conv, m)
                             oof[scheme][te] = predict_softmax(m, X[te]).cpu().numpy()
                         chosen.append(Cs[j_star])
                         if (w + 1) % 20 == 0:
@@ -240,7 +263,7 @@ def main() -> None:
                     del X
                     torch.cuda.empty_cache()
                     save_atomic(f_, np.savez, cv=oof["cv"], fixed=oof["fixed"],
-                                chosen=np.array(chosen), cfg=fp_cfg)
+                                chosen=np.array(chosen), cfg=fp_cfg, conv=json.dumps(conv))
                 for scheme in ("cv", "fixed"):
                     b = bacc(exp, oof[scheme], n_cls)
                     lo, hi = boot_ci(exp, oof[scheme], idx_boot)
@@ -251,6 +274,7 @@ def main() -> None:
                                                     "C_scheme": scheme, "row": sub, "slide_id": wsi_names[wsi],
                                                     "exp": exp, "pred": oof[scheme]}))
                 results.setdefault("A_C_chosen", {})[f"{pos}__L{layer}"] = [float(c) for c in chosen]
+                results.setdefault("A_convergence", {})[f"{pos}__L{layer}"] = conv
                 log.info(f"A {pos} L{layer}: A'(cv)={a_rows[-2]['A_prime']:.3f} A'(fixed)={a_rows[-1]['A_prime']:.3f} "
                          f"({time.time() - ta:.0f}s)")
         pd.DataFrame(a_rows).to_csv(run_dir / "a_summary.csv", index=False)
@@ -260,13 +284,16 @@ def main() -> None:
     if "B" in parts:
         rng_b = np.random.default_rng(config["seed"])
         b_rows = []
+        lc = None
         if args.model == "uni2h":
             P = pd.concat([pd.read_parquet(project_root / config["uni2h_root"] / r / "predictions.parquet")
                            for r in config["uni2h_runs"]])
             P = P[P["neg_mode"] == "plain"]
             cols = {("uni_cls", 0): "cls_lr"}
         else:
-            P = pd.read_parquet(project_root / config["probe0005_root"] / f"{ex.name}__folds01234" / "predictions.parquet")
+            d0005 = project_root / config["probe0005_root"] / f"{ex.name}__folds01234"
+            P = pd.read_parquet(d0005 / "predictions.parquet")
+            lc = pd.read_csv(d0005 / "layer_curve.csv").set_index(["task", "method", "layer"])["within_wsi_N1"]
             cols = {(pos, l): f"{config['positions'][pos]['probe']}__L{l}" for pos in config["positions"] for l in layers}
             missing = [c for c in cols.values() if c not in P.columns]
             if missing:
@@ -276,28 +303,46 @@ def main() -> None:
             Pt = P[(P["task"] == task) & ((P["y"] == 1) | P["is_N1"])]
             per_comp = {}
             for (pos, layer), col in cols.items():
-                vals = []
+                parts = []
                 for k in sorted(Pt["fold"].unique()):
                     pw = within_wsi_auroc(Pt[Pt.fold == k].rename(columns={col: "s"}), "s", "y",
                                           config["min_pos_per_wsi"], config["min_neg_per_wsi"])
                     if len(pw):
-                        vals.append(pw.groupby("compound")["auroc"].mean())
-                per_comp[(pos, layer)] = pd.concat(vals).groupby(level=0).mean().sort_index()
-            # 化合物の顔ぶれは条件によらず同じ（WSI を外す条件は陽性・陰性の数だけで決まり、スコアを見ない）。
-            # 条件どうしを対応させるため、引き直す化合物の組は 1 つの課題で 1 組だけ作って使い回す
-            # （2026-12-16、Neon の指摘 3）。
-            names = list(per_comp.values())[0].index
+                        m_ = pw.groupby("compound")["auroc"].mean()
+                        parts.append(pd.DataFrame({"compound": m_.index, "auroc": m_.to_numpy(), "fold": k}))
+                per_comp[(pos, layer)] = pd.concat(parts).sort_values("compound").reset_index(drop=True)
+            # 化合物の顔ぶれと fold の対応は条件によらず同じ（WSI を外す条件は
+            # 陽性・陰性の数だけで決まり、スコアを見ない）。条件どうしを対応させるため、
+            # 引き直す組は 1 つの課題で 1 組だけ作って使い回す（2026-12-16、Neon の指摘 3）。
+            base = list(per_comp.values())[0][["compound", "fold"]]
             for v in per_comp.values():
-                if not v.index.equals(names):
-                    raise ValueError(f"{task}: 条件によって化合物の顔ぶれが違う")
-            draws = [rng_b.integers(0, len(names), len(names)) for _ in range(config["n_boot"])]
+                if not v[["compound", "fold"]].equals(base):
+                    raise ValueError(f"{task}: 条件によって化合物と fold の対応が違う")
+            fidx = pd.factorize(base["fold"])[0]
+            n_f = int(fidx.max()) + 1
+            draws = [rng_b.integers(0, len(base), len(base)) for _ in range(config["n_boot"])]
+
+            # fold ごとに化合物を平均し、その fold 平均を取る（0005・0007 の集計と同じ。
+            # 化合物 5 fold は fold ごとの化合物数が違う（4〜9）ので、化合物等重みとは値が変わる。
+            # 2026-12-16、Astra の指摘 1）。
+            def fold_mean(a_: np.ndarray, f_: np.ndarray) -> float:
+                tot = np.bincount(f_, weights=a_, minlength=n_f)
+                cnt = np.bincount(f_, minlength=n_f)
+                m_ = cnt > 0
+                return float((tot[m_] / cnt[m_]).mean())
+
             for (pos, layer), v in per_comp.items():
-                a_ = v.to_numpy()
-                auroc = float(a_.mean())
-                bs = np.array([a_[d].mean() for d in draws])
+                a_ = v["auroc"].to_numpy()
+                auroc = fold_mean(a_, fidx)
+                if lc is not None:   # 0005 が出した層ごとの値と突き合わせる（集計の一致の検査）
+                    ref = lc.get((task, config["positions"][pos]["probe"], layer))
+                    if ref is None or abs(auroc - ref) > 1e-9:
+                        raise ValueError(f"{task} {pos} L{layer}: 0005 の layer_curve と合わない "
+                                         f"（こちら {auroc}、0005 {ref}）")
+                bs = np.array([fold_mean(a_[d], fidx[d]) for d in draws])
                 b_rows.append({"model": args.model, "task": task, "position": pos, "layer": layer,
                                "auroc_within_wsi_N1": auroc, "B_prime": (auroc - 0.5) / 0.5,
-                               "n_compounds": int(len(a_)),
+                               "n_compounds": int(len(a_)), "n_folds": n_f,
                                "ci_lo": float((np.percentile(bs, 2.5) - 0.5) / 0.5),
                                "ci_hi": float((np.percentile(bs, 97.5) - 0.5) / 0.5)})
         pd.DataFrame(b_rows).to_csv(run_dir / "b_summary.csv", index=False)
@@ -368,6 +413,7 @@ def main() -> None:
                 log.info(f"perm {pos} L{layer}: 済みの結果を読む")
             else:
                 X = Xdev(pos, layer, sub)
+                conv_p = new_conv()
                 Y = torch.as_tensor(Yw[:, wsi], device="cuda", dtype=torch.long)                    # (P, n_sub)
                 oof = np.full((config["n_perm"], n_sub), -1, dtype=np.int16)
                 # 本番の A と同じ経路（1 問題ずつ、C = 1.0 固定）で解く。まとめて解くと
@@ -377,6 +423,7 @@ def main() -> None:
                     tr = ~te
                     for p_ in range(config["n_perm"]):
                         m = fit_softmax(X[tr], Y[p_, tr], config["C_fixed"], config["max_iter"])
+                        note_conv(conv_p, m)
                         oof[p_, te] = predict_softmax(m, X[te]).cpu().numpy()
                     if (w + 1) % 10 == 0:
                         log.info(f"  perm {pos} L{layer}: 外側 {w + 1}/{n_wsi}（{time.time() - tp:.0f}s）")
@@ -396,6 +443,8 @@ def main() -> None:
                                "declares_equivalence": bool(hi90 < config["delta"])})
             power = hits / config["n_perm"]
             results.setdefault("perm_power", {})[f"{pos}__L{layer}"] = power
+            if fp.exists() and "conv_p" in dir():
+                results.setdefault("perm_convergence", {})[f"{pos}__L{layer}"] = conv_p
             log.info(f"perm {pos} L{layer}: 検出力 {power:.3f}（{hits}/{config['n_perm']}、{time.time() - tp:.0f}s）")
         pd.DataFrame(p_rows).to_csv(run_dir / "perm.csv", index=False)
         pw = results["perm_power"]
