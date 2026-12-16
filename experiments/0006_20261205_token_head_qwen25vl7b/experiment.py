@@ -127,7 +127,9 @@ def main() -> None:
                                              for i in range(torch.cuda.device_count())))
     for i in range(torch.cuda.device_count()):   # ここから先（T と学習）のピークを別に測る（2026-12-16、Astra のレビュー）
         torch.cuda.reset_peak_memory_stats(i)
-    T = T.to("cuda")
+    # T は CPU に置いたままにし、学習側・検証側の行だけを GPU へ切り出す（lib/token_head.gather_rows）。
+    # 丸ごと GPU に載せて T[tr] を複製すると、MedGemma 27B では学習の段で 80 GB 近く要り、
+    # A6000 の 48 GB に載らなかった（2026-12-16 に grace01 で実測）。切り出す行も順番も同じなので値は変わらない。
     n_tok = T.shape[1]
     log.info(f"tokens {tuple(T.shape)} in {time.time() - t0:.0f}s")
     log.info(f"inputs {config['patches']} {config['patch_table']} {config['folds']}")
@@ -169,7 +171,7 @@ def main() -> None:
             usable = S["pos"] | train_neg
             chosen, patch_scores, tok_scores, rows_ = cv_token_head(
                 T, y, usable, fold, run_folds, config["n_folds"], comp_all, hc, config["compound_cap"], config["tie_eps"],
-                wsi_auc, inner_folds, compound_capped_weights, log)
+                wsi_auc, inner_folds, compound_capped_weights, log, dev="cuda")
             inner_rows += [{"task": task, "neg_mode": negmode, **r} for r in rows_]
             np.save(run_dir / f"token_scores_{task}_{negmode}.npy", tok_scores)
             results.setdefault(task, {}).setdefault("chosen", {})[negmode] = chosen
