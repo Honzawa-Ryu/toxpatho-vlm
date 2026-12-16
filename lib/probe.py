@@ -149,7 +149,7 @@ def fit_softmax(X: torch.Tensor, y: torch.Tensor, C: float, max_iter: int = 300)
     return {"mu": mu, "sd": sd, "W": W.detach(), "b": b.detach(), "classes": classes,
             "n_iter": int(st.get("n_iter", -1)),
             "hit_max_iter": bool(st.get("n_iter", -1) >= max_iter),
-            "grad_norm": float(gn), "loss": float(final)}
+            "grad_norm": float(gn), "loss": float(final.detach())}
 
 
 def predict_softmax(m: dict, X: torch.Tensor) -> torch.Tensor:
