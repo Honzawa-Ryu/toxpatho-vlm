@@ -108,8 +108,12 @@ def main() -> None:
     h_ = hashlib.sha256()
     for c_ in ["slide_id", "patch_idx", "EXP_ID", "compound"] + list(config["label_cols"]) + ["task__parenchyma"]:
         h_.update(c_.encode())
-        h_.update(np.ascontiguousarray(K[c_].to_numpy().astype(str) if K[c_].dtype == object
-                                       else K[c_].to_numpy()).tobytes())
+        a_ = K[c_].to_numpy()
+        # 文字列は object や pandas の文字列型で返ることがあり、そのままだとポインタを
+        # 読んでしまう。固定幅の Unicode に直してから中身を読む（2026-12-17、Astra の指摘 1）。
+        if a_.dtype.kind in "OUS":
+            a_ = a_.astype("U")
+        h_.update(np.ascontiguousarray(a_).tobytes())
     patches_id = h_.hexdigest()
 
     # --- 特徴（位置 × 層）---
