@@ -1,6 +1,6 @@
 # STATUS（mllm ブランチ）
 
-最終更新: 2026-12-14
+最終更新: 2026-12-16
 
 ## 現在の状態
 
@@ -180,6 +180,11 @@ RQ2（0008、fold 0、正例のパッチで最大のトークンの中心がポ�
   - 本番 29832 完了（1 時間 33 分、grace01）。起動直後の論文の 2 指示文は一致。272 枚のうち読めなかった回答 3（1.1%）、上限 2048 に達した 4（本文で長く考えたもの）、中央値 21 秒。analyze.py（WSL、`outputs/0013_.../analysis`）のマクロ再現率は 0.463（95% 区間 0.419〜0.512）で、ローカル 27 設定の中ほど（Gemma 4 31B 0.482、Gemma 4 26B-A4B 0.450 と同程度）。ローカルの最良は MedGemma 2 の 1120（0.609）、閉じたモデルの最良は Neon（0.766）。条件の違い（Q8_0・Strata・KV int8・画像トークン 1024 まで・ISTA-DASLab の mmproj）は報告に書く。
   - 置き場: grace01 のローカル NVMe に約 300 GiB（`/scratch/honzawa/strata-uma`）、hf_hub に Q8_0 と MTP（183 GB）と画像の部品、`00-utils/strata-uma` にソース・ビルド・CUDA 13 のイメージ。2026-12-15 本人の了承で、grace01 の `/scratch/honzawa/strata-uma`（303 GiB、29842）と hf_hub の Qwen3.8-Flash-Next の Q8_0・MTP（183 GB）と mmproj（861 MB）を消した。`00-utils/strata-uma`（ソース・ビルド・CUDA 13 のイメージ・cuda13-lib）は再現用に残す。動かし直すには hf_download.py で取り直し、prepare.sh から。
 - 2026-12-10 27B の 0005（5 fold、29607）完了。モデル比較のページ（compare_models.py）に 27B・RQ2・0013 を足した。
+- 2026-12-16 27B の 0009（29920）・0008（29922）完了。0009 が選んだ層は 0・16・32 だけで、留保の対象だった層 48・64 はどの fold でも選ばれなかった。
+- 2026-12-16 結果のまとめ `docs/report.md` を作り、段階 3（結果の解釈・結論）のレビューを受けた。5 往復で Neon・Astra とも指摘が解消（`docs/reviews/2026-12-16_report_conclusions_{1..5}_{neon,astra}.md`、対象コミット 7f190dd → 3699268）。主な修正: 核分裂像 N3 の判定の誤り（9B は支持、27B は届かない）、RQ2 の範囲 59〜94%、事前に決めた結果と事後の観察の分離、3.2 節に 95% 区間・化合物数・Holm 後の p、全条件の AUROC（付録 A）、27B の Yes/No 確率の基準未達（単細胞壊死の中央値 0.899、64 枚中 32 枚）と 0.9 以上に絞った感度分析（主の差 +0.138 → +0.114、化合物 24 → 15）、Qwen3.5 の全ブロック attention の注意、ポリゴン内率の全モデル掲載、層の解釈を分類 AUROC の話に限定、組 A の画像トークン上限 280 揃え（+0.090）、Gemma 系が事後群であることの明記、Holm 判定の実装を先行 2 モデルの結果を見た後に直した事実の開示。モデル間の対応差は `tools/cross_model_diff.py` で出した（主の検定の 6 組すべて 95% 区間が 0 をまたぐ）。
+- 2026-12-16 Gemma 系の 0005（29924〜29931、Creator）。通ったのは Gemma 4 26B-A4B（29925）と Qwen3.5-27B 書式あり（29928）の 2 本だけ。
+  - Gemma 3 27B・MedGemma 27B の 4 本（29926・29927・29929・29930、書式あり・なし）は、層 54 付近のプローブの学習中に LBFGS が `RuntimeError: value cannot be converted to type float without overflow` で落ちた。**Slurm の状態は COMPLETED と出るので、ログを見ないと気づけない**。0004 は隠れ状態を float16（上限 65504）で保存しており、Gemma 3 系の深い層の値がこれを超えて inf になっている疑い。確認のジョブ 29938（small-creator、GPU なし）で層ごとの inf/nan を数えている。
+  - MedGemma 2（画像トークン上限 1120）の 29931 は、前段の結合ジョブ 29924 が落ちていて入力が無かった。原因は、動作確認で作った `..._mst1120__part0of1000` が結合の glob に混ざったこと。`merge_parts.py` を分割数 n を引数で受ける形に直し、つなぐ前の確認（各 part の行数、全体の行数、`answer_scores` の行番号を `arange(total)` と照合、指示文の顔ぶれを config.yml と照合、`.npy` の dtype と形）を足した。Neon・Astra とも承認（`docs/reviews/2026-12-16_merge_parts_{6,7}_*.md`、コミット 4b37c5f）。結合ジョブ 29939 を投入。
 
 ## 未解決の問い
 
