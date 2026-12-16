@@ -10,6 +10,7 @@ perm: EXP_ID を WSI 単位で入れ替えた帰無の置換 200 回（C = 1.0 �
 holdout は読まない。比（A' と B' の比）は取らない。
 """
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -183,6 +184,11 @@ def main() -> None:
         idx_boot = boot_idx(exp_of_wsi, np.random.default_rng(config["seed"]))
         cache = run_dir / "a_parts"
         cache.mkdir(exist_ok=True)
+        # 途中から再開するときに、設定を変えたのに古い結果を読んでしまわないよう、
+        # 学習に効く設定の指紋を一緒に保存して照合する（2026-12-16）。
+        fp_cfg = hashlib.sha256(json.dumps(
+            {k: config[k] for k in ("seed", "min_wsi_per_exp", "C_grid", "C_fixed", "n_inner_folds",
+                                    "tie_eps", "max_iter")}, sort_keys=True).encode()).hexdigest()
         for pos in feats:
             for layer in layers:
                 ta = time.time()
@@ -191,6 +197,8 @@ def main() -> None:
                 f_ = cache / f"{pos}__L{layer}.npz"
                 if f_.exists():
                     z = np.load(f_)
+                    if str(z["cfg"]) != fp_cfg:
+                        raise ValueError(f"{f_}: 設定の指紋が今の config.yml と違う。消してから回し直す")
                     oof, chosen = {"cv": z["cv"], "fixed": z["fixed"]}, list(z["chosen"])
                     log.info(f"A {pos} L{layer}: 済みの結果を読む")
                 else:
@@ -220,7 +228,7 @@ def main() -> None:
                             log.info(f"  A {pos} L{layer}: 外側 {w + 1}/{n_wsi}（{time.time() - ta:.0f}s）")
                     del X
                     torch.cuda.empty_cache()
-                    np.savez(f_, cv=oof["cv"], fixed=oof["fixed"], chosen=np.array(chosen))
+                    np.savez(f_, cv=oof["cv"], fixed=oof["fixed"], chosen=np.array(chosen), cfg=fp_cfg)
                 for scheme in ("cv", "fixed"):
                     b = bacc(exp, oof[scheme], n_cls)
                     lo, hi = boot_ci(exp, oof[scheme], idx_boot)
@@ -328,6 +336,9 @@ def main() -> None:
     # --- 帰無の置換（予備の検出力）---
     if "perm" in parts:
         p_rows = []
+        fp_perm = hashlib.sha256(json.dumps(
+            {k: config[k] for k in ("seed", "min_wsi_per_exp", "C_fixed", "max_iter", "n_perm")},
+            sort_keys=True).encode()).hexdigest()
         for pos in config["perm_positions"]:
             layer = layers[-1] if pos == "last_neutral" else layers[len(layers) // 2]
             tp = time.time()
@@ -336,7 +347,10 @@ def main() -> None:
             fp = pcache / f"{pos}__L{layer}.npy"
             rng_p = np.random.default_rng(config["seed"])
             Yw = np.stack([exp_of_wsi[rng_p.permutation(n_wsi)] for _ in range(config["n_perm"])])  # (P, n_wsi)
+            fcfg = pcache / f"{pos}__L{layer}.sha256"
             if fp.exists():
+                if fcfg.read_text() != fp_perm:
+                    raise ValueError(f"{fp}: 設定の指紋が今の config.yml と違う。消してから回し直す")
                 oof = np.load(fp)
                 log.info(f"perm {pos} L{layer}: 済みの結果を読む")
             else:
@@ -356,6 +370,7 @@ def main() -> None:
                 del X, Y
                 torch.cuda.empty_cache()
                 np.save(fp, oof)
+                fcfg.write_text(fp_perm)
             hits = 0
             for p_ in range(config["n_perm"]):
                 yp = Yw[p_][wsi]
