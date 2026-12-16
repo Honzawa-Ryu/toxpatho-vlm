@@ -303,14 +303,14 @@ def main() -> None:
             Pt = P[(P["task"] == task) & ((P["y"] == 1) | P["is_N1"])]
             per_comp = {}
             for (pos, layer), col in cols.items():
-                parts = []
+                frames = []
                 for k in sorted(Pt["fold"].unique()):
                     pw = within_wsi_auroc(Pt[Pt.fold == k].rename(columns={col: "s"}), "s", "y",
                                           config["min_pos_per_wsi"], config["min_neg_per_wsi"])
                     if len(pw):
                         m_ = pw.groupby("compound")["auroc"].mean()
-                        parts.append(pd.DataFrame({"compound": m_.index, "auroc": m_.to_numpy(), "fold": k}))
-                per_comp[(pos, layer)] = pd.concat(parts).sort_values("compound").reset_index(drop=True)
+                        frames.append(pd.DataFrame({"compound": m_.index, "auroc": m_.to_numpy(), "fold": k}))
+                per_comp[(pos, layer)] = pd.concat(frames).sort_values("compound").reset_index(drop=True)
             # 化合物の顔ぶれと fold の対応は条件によらず同じ（WSI を外す条件は
             # 陽性・陰性の数だけで決まり、スコアを見ない）。条件どうしを対応させるため、
             # 引き直す組は 1 つの課題で 1 組だけ作って使い回す（2026-12-16、Neon の指摘 3）。
