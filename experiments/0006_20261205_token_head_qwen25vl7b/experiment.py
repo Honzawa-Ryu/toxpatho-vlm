@@ -81,20 +81,38 @@ def main() -> None:
             model_dir, dtype=torch.bfloat16, attn_implementation="sdpa", device_map=args.device_map).eval()
         assert all(str(v) not in ("cpu", "disk") for v in model.hf_device_map.values()), model.hf_device_map  # CPU に逃がさない
         log.info(f"device_map {sorted(set(map(str, model.hf_device_map.values())))}")
+    n_layers = model.config.text_config.num_hidden_layers if hasattr(model.config, "text_config") else model.config.num_hidden_layers
+    if not 0 <= args.layer <= n_layers:
+        raise ValueError(f"--layer {args.layer} はこのモデルの範囲外（0〜{n_layers}。0 は埋め込みの出力）")
     processor = AutoProcessor.from_pretrained(model_dir)
+    gemma = model.config.model_type.startswith("gemma")
+    # Gemma の model.config.image_token_id／processor.image_token_id は画像の開始記号を指すことがあるので、
+    # Gemma はトークナイザの画像トークンを使う（0014 で確認。0004 と同じ扱い）
+    image_token_id = processor.tokenizer.image_token_id if gemma else model.config.image_token_id
+    for k_, v_ in config.get("image_processor", {}).items():   # Gemma 4 系の max_soft_tokens など
+        assert hasattr(processor.image_processor, k_), f"image_processor に {k_} が無い"
+        setattr(processor.image_processor, k_, v_)
     text = processor.apply_chat_template([{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": config["neutral_prompt"]}]}],
                                          tokenize=False, add_generation_prompt=True, **config.get("chat_kwargs", {}))
     T = None
-    bs = config["batch_size"]
+    # MoE は 1 回の forward に 1 パッチだけ流す（事前登録 1 節。系列の形で深い層の画像トークンが変わるため）
+    bs = 1 if config.get("moe") else config["batch_size"]
+    log.info(f"model {model_dir.name}, gemma={gemma}, moe={config.get('moe', False)}, batch_size={bs}, "
+             f"image_processor={config.get('image_processor', {})}, layer={args.layer}")
     for b0 in range(0, N, bs):
         idx = np.arange(b0, min(b0 + bs, N))
         batch = [Image.fromarray(imgs[i]).resize((config["size"], config["size"]), Image.BICUBIC) for i in idx]
-        inp = processor(text=[text] * len(idx), images=batch, return_tensors="pt").to(model.device)
+        # Gemma の処理器は画像を 1 枚ずつ入れ子にして受け取る（0004 と同じ扱い）
+        inp = processor(text=[text] * len(idx), images=[[b] for b in batch] if gemma else batch,
+                        return_tensors="pt").to(model.device)
+        assert bool(inp["attention_mask"].all()), "バッチにパディングが入った"
         with torch.inference_mode():
             out = model(**inp, output_hidden_states=True)
-        pos = (inp["input_ids"][0] == model.config.image_token_id).nonzero()[:, 0]
-        assert all(torch.equal((inp["input_ids"][j] == model.config.image_token_id).nonzero()[:, 0], pos) for j in range(len(idx)))
+        pos = (inp["input_ids"][0] == image_token_id).nonzero()[:, 0]
+        assert len(pos), "画像トークンが 1 つも見つからない"
+        assert all(torch.equal((inp["input_ids"][j] == image_token_id).nonzero()[:, 0], pos) for j in range(len(idx)))
         hs = out.hidden_states[args.layer]  # GPU 2 枚に分けたときは層によって置き場が違う
+        # 先に L2 正規化してから float16 にするので、0004 のような float16 のあふれは起きない
         h = F.normalize(hs[:, pos.to(hs.device)].float(), dim=-1).half()
         if T is None:  # 抽出中は CPU に置き、モデルを消してから GPU に移す（9B を A6000 に載せるため。値は同じ）
             T = torch.empty((N, len(pos), h.shape[-1]), dtype=torch.float16)
@@ -162,7 +180,10 @@ def main() -> None:
     pd.DataFrame(per_wsi_rows).to_csv(run_dir / "per_wsi.csv", index=False)
     pd.DataFrame(inner_rows).to_csv(run_dir / "inner_cv.csv", index=False)
     pd.concat(pred_frames).to_parquet(run_dir / "predictions.parquet", index=False)
-    results.update({"layer": args.layer, "n_image_tokens": int(n_tok), "elapsed_s": time.time() - t0})
+    results.update({"layer": args.layer, "n_layers": int(n_layers), "n_image_tokens": int(n_tok),
+                    "model_id": config["model_id"], "revision": config["revision"],
+                    "moe": bool(config.get("moe", False)), "image_processor": config.get("image_processor", {}),
+                    "elapsed_s": time.time() - t0})
     import transformers
     results["env"] = {"transformers": transformers.__version__, "venv_flavor": os.environ.get("VENV_FLAVOR", "")}
     (run_dir / "results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False, default=float))

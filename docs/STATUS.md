@@ -8,7 +8,15 @@
 
 - **2026-12-16: `docs/report.md` の段階 3（結果の解釈・結論）が Neon・Astra の両方から承認されました**（コミット `5c2015e`）。3 往復で、記録は `docs/reviews/2026-12-16_report_gemma_results_{request,1_neon,1_astra,2_request,2_neon,2_astra,3_request,3_neon,3_astra}.md` です。主な修正は、(1) Gemma 系を「事前登録の判定の対象外」としていた誤りの訂正（判定規則は Gemma 系にも当たる。いまは 0006 未実装で 0009 が回せないため未判定）、(2) 組 A・組 B の対応差と 95% 区間の追加（20 比較中、0 をまたがないのは 3 つだけ）、(3) 過剰解釈の削除、(4) 図 2・3・4・6 の修正です。
 - 図は `docs/figures/*.png`（`tools/report_figures.py` で生成）。図入りの 1 枚 HTML は `docs/report.html`（`tools/report_html.py`）。
-- Gemma 系 7 変種の 0005（5 fold）は完了（29966・29967・29969〜29972・29979）。次は 0006・0008 の Gemma 対応の実装 → レビュー → 投入。これが済むまで Gemma 系は未判定のままです。
+- Gemma 系 7 変種の 0005（5 fold）は完了（29966・29967・29969〜29972・29979）。これが済むまで Gemma 系は未判定のままです。
+- **2026-12-16: 0006 の Gemma 対応を実装しました（未レビュー・未投入）**。変更は 3 ファイルです。
+  - `experiments/0006_.../experiment.py`: 0004 と同じ扱いを入れました。(1) `model.config.model_type` が gemma で始まるかを見る、(2) 画像トークンの id はトークナイザのものを使う（Gemma の `config.image_token_id` は画像の開始記号を指すことがある。0014）、(3) `image_processor` の上書き（Gemma 4 系の `max_soft_tokens: 280`）、(4) 画像を 1 枚ずつ入れ子にして処理器へ渡す、(5) `moe: true` のモデルは 1 パッチずつ流す。あわせて、指定した層がモデルの範囲内かを先に確かめ、`results.json` に `n_layers`・`model_id`・`revision`・`moe`・`image_processor` を残すようにしました。
+  - `experiments/0006_.../config.yml`: `alt_models` に `gemma3_27b`・`medgemma_27b`・`gemma4_26b_a4b`・`medgemma2_26b_a4b` を足しました。**0006 は中立の指示文しか使わないので、0005 の「書式あり／なし」に対して 0006 は 1 本で足ります**（候補トークンの id も書式の指示も要りません）。MedGemma 2 の 1120 は入れません（事前登録 1 節）。
+  - `experiments/0009_.../config.yml`: `model_layers` に Gemma 系の層を足しました（Gemma 3 系は全 62 層で `[0, 15, 31, 47, 62]`、Gemma 4 系は全 30 層で `[0, 8, 15, 22, 30]`）。
+  - `experiments/0006_.../check_device_parity.py` にも同じ Gemma の扱いを入れました。
+  - 0004 の記録から分かっている諸元: Gemma 3 系は 62 層・5376 次元・画像トークン 256、Gemma 4 系は 30 層・2816 次元・画像トークン 256（`max_soft_tokens: 280` でも実際は 256）。1 層ぶんの T は Gemma 3 系で約 26.7 GB、Gemma 4 系で約 14.0 GB です。
+  - **0005 の float16 のあふれは 0006 では起きません**。0006 は L2 正規化してから float16 にするためです。
+  - **残っている課題**: (1) 動作確認のジョブをまだ流していません（`check_device_parity.py --n 8` を Gemma 3 系・Gemma 4 系で 1 本ずつ）。(2) 0009 を 0005 の「書式なし」の変種に当てるとき、0006 の変種名を書式ありのほうに向ける仕組みがまだありません。(3) 投入の資源と fold の分け方（27B は Qwen3.5-27B と同じく `01`・`23`・`4` に分けるかなど）は未決です。
 
 - 計画は `docs/plan.md` の v0.4。関連研究は `docs/related_work_mllm_internal.md`。事前登録は `docs/preregistration.md`（週 1 の結果で固定済み）。
 - クラスタの置き場は `/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm`（WSL から rsync。手元が正）。

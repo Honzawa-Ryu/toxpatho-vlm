@@ -14,7 +14,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--model", default="qwen35_27b")
 ap.add_argument("--device-map", default="cuda")
 ap.add_argument("--n", type=int, default=16)
-ap.add_argument("--layers", default="0,16,32,48,64")
+ap.add_argument("--layers", default="0,16,32,48,64")   # モデルごとに変える（0009 の config.yml の model_layers と同じ値）
 ap.add_argument("--out")
 ap.add_argument("--compare", nargs=2)
 args = ap.parse_args()
@@ -46,18 +46,24 @@ else:
     model = AutoModelForImageTextToText.from_pretrained(model_dir, dtype=torch.bfloat16, attn_implementation="sdpa", device_map=args.device_map).eval()
     assert all(str(v) not in ("cpu", "disk") for v in model.hf_device_map.values()), model.hf_device_map
 processor = AutoProcessor.from_pretrained(model_dir)
+gemma = model.config.model_type.startswith("gemma")
+image_token_id = processor.tokenizer.image_token_id if gemma else model.config.image_token_id
+for k_, v_ in config.get("image_processor", {}).items():
+    assert hasattr(processor.image_processor, k_), f"image_processor に {k_} が無い"
+    setattr(processor.image_processor, k_, v_)
 text = processor.apply_chat_template([{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": config["neutral_prompt"]}]}],
                                      tokenize=False, add_generation_prompt=True, **config.get("chat_kwargs", {}))
 layers = [int(x) for x in args.layers.split(",")]
-bs = config["batch_size"]
+bs = 1 if config.get("moe") else config["batch_size"]
 res = {f"L{l}": [] for l in layers}
 for b0 in range(0, args.n, bs):
     idx = np.arange(b0, min(b0 + bs, args.n))
     batch = [Image.fromarray(imgs[i]).resize((config["size"], config["size"]), Image.BICUBIC) for i in idx]
-    inp = processor(text=[text] * len(idx), images=batch, return_tensors="pt").to(model.device)
+    inp = processor(text=[text] * len(idx), images=[[b] for b in batch] if gemma else batch,
+                    return_tensors="pt").to(model.device)
     with torch.inference_mode():
         out = model(**inp, output_hidden_states=True)
-    pos = (inp["input_ids"][0] == model.config.image_token_id).nonzero()[:, 0]
+    pos = (inp["input_ids"][0] == image_token_id).nonzero()[:, 0]
     for l in layers:
         hs = out.hidden_states[l]
         res[f"L{l}"].append(F.normalize(hs[:, pos.to(hs.device)].float(), dim=-1).half().float().cpu().numpy())
