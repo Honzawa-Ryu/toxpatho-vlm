@@ -123,6 +123,10 @@ def main() -> None:
     del model
     gc.collect()  # Grace の統合メモリで 27B（55 GB）を確実に解放してから T を GPU に移す
     torch.cuda.empty_cache()
+    log.info("抽出のピーク使用量 " + ", ".join(f"cuda:{i} {torch.cuda.max_memory_allocated(i) / 1024 ** 3:.1f} GB"
+                                             for i in range(torch.cuda.device_count())))
+    for i in range(torch.cuda.device_count()):   # ここから先（T と学習）のピークを別に測る（2026-12-16、Astra のレビュー）
+        torch.cuda.reset_peak_memory_stats(i)
     T = T.to("cuda")
     n_tok = T.shape[1]
     log.info(f"tokens {tuple(T.shape)} in {time.time() - t0:.0f}s")
@@ -154,7 +158,9 @@ def main() -> None:
         assert pd.notna(fold).all(), f"{task}: fold が欠損した行がある"
         sid_fold = pd.DataFrame({"slide_id": sid_all, "fold": fold}).groupby("slide_id")["fold"].nunique()
         assert (sid_fold == 1).all(), f"{task}: WSI が複数の fold にまたがる {sid_fold[sid_fold > 1].to_dict()}"
-        log.info(f"{task}: fold ごとの化合物 {pd.Series(fold).groupby(fold).size().to_dict()}")
+        f_ = pd.DataFrame({"fold": fold, "compound": comp_all})
+        log.info(f"{task}: fold ごとのパッチ数 {f_.groupby('fold').size().to_dict()}, "
+                 f"化合物 {f_.groupby('fold')['compound'].nunique().to_dict()}")
         co = KT[[f"touch__{label_col(l)}" for l in labels]].fillna(False).any(axis=1).to_numpy()
         S = eval_sets(K, task, config["other_tasks"], co)
         y = S["pos"].astype(int)
@@ -196,7 +202,7 @@ def main() -> None:
     import transformers
     results["env"] = {"transformers": transformers.__version__, "venv_flavor": os.environ.get("VENV_FLAVOR", "")}
     (run_dir / "results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False, default=float))
-    log.info("GPU のピーク使用量 " + ", ".join(f"cuda:{i} {torch.cuda.max_memory_allocated(i) / 1024 ** 3:.1f} GB"
+    log.info("学習のピーク使用量（T を載せてから） " + ", ".join(f"cuda:{i} {torch.cuda.max_memory_allocated(i) / 1024 ** 3:.1f} GB"
                                               for i in range(torch.cuda.device_count())))
     complete_run(run_dir)
 

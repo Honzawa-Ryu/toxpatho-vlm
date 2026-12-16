@@ -112,7 +112,7 @@ single_cell_necrosis: fold ごとの化合物 {0: 8, 1: 8, 2: 5, 3: 5, 4: 6}, WS
 | 層 | Gemma 3 系 0・15・31・46・62、Gemma 4 系 0・7・15・22・30（事前登録 46 行目） |
 | 置き場 | Andre（`x-large-andre01`、`--gres=gpu:2 --device-map auto`）を主にし、grace01（`x-large-grace`、`--gres=gpu:1 --mem=110g`）も並行して使う |
 | 順 | MedGemma 27B → Gemma 3 27B → Gemma 4 26B-A4B → MedGemma 2（280） |
-| 見積もり | 1 本あたり Gemma 3 系 約 15 時間、Gemma 4 系 約 10 時間。**ジョブ時間の合計 約 250 時間**で、Andre は 1 本が GPU 2 枚なので**そのぶんは GPU 時間が倍**（全部 Andre なら 約 480 GPU 時間、全部 grace01 なら 約 250 GPU 時間）。実時間で 4〜6 日 |
+| 見積もり | 1 本あたり Gemma 3 系 約 15 時間、Gemma 4 系 約 10 時間。**ジョブ時間の合計 約 250 時間**で、Andre は 1 本が GPU 2 枚なので**そのぶんは GPU 時間が倍**（全部 Andre なら **500 GPU 時間**、最初の 1 本 15 時間だけ grace01 なら 485 GPU 時間、全部 grace01 なら 250 GPU 時間）。実時間で 4〜6 日 |
 | 事前にやること | Gemma 系 4 モデルの重み（約 220 GB）を Andre の HF キャッシュへ複写（Andre の空きは 4.1 TB）。Andre の計算ノードから filesrv02 は見えないので `INPUT_DIR` で入力を差し替える（Qwen3.5-27B で使った仕組みをそのまま使う） |
 
 - 置き場の制約: Gemma 3 27B・MedGemma 27B は bf16 で約 54 GB、Gemma 4 26B-A4B・MedGemma 2 は
