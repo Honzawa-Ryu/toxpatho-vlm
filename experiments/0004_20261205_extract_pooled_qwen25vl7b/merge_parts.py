@@ -33,13 +33,24 @@ def main() -> None:
         for f in names:
             assert len(np.load(d / f, mmap_mode="r")) == want, (d.name, f, want)
 
+    # 書き出す前に、全体の整合を確かめる（2026-12-16）。
+    total = R[-1]["rows"][1]
+    for k in ("n_image_tokens", "format_suffix", "image_processor", "batch_size", "image_mean_from", "revision"):
+        assert all(r.get(k) == R[0].get(k) for r in R), k
+    I = pd.concat([pd.read_parquet(d / "index.parquet") for d in parts], ignore_index=True)
+    A = pd.concat([pd.read_parquet(d / "answer_scores.parquet") for d in parts], ignore_index=True)
+    assert len(I) == total, (len(I), total)
+    assert A.groupby("prompt")["row"].apply(lambda x: (np.sort(x.values) == np.arange(total)).all()).all(), "行が欠けているか重複している"
+    assert len(A) == total * A.prompt.nunique(), (len(A), total, A.prompt.nunique())
+
     run_dir = Path(get_run_dir(project_root, __file__, variant))
     write_run_metadata(run_dir, exp_name=Path(__file__).parent.name, variant_key=variant, merged_from=[d.name for d in parts])
-    pd.concat([pd.read_parquet(d / "index.parquet") for d in parts], ignore_index=True).to_parquet(run_dir / "index.parquet", index=False)
-    A = pd.concat([pd.read_parquet(d / "answer_scores.parquet") for d in parts], ignore_index=True)
+    I.to_parquet(run_dir / "index.parquet", index=False)
     A.to_parquet(run_dir / "answer_scores.parquet", index=False)
-    for f in sorted(p.name for p in parts[0].glob("*.npy")):
+    for f in names:
         arrs = [np.load(d / f, mmap_mode="r") for d in parts]
+        assert all(a.dtype == arrs[0].dtype and a.shape[1:] == arrs[0].shape[1:] for a in arrs), f
+        assert sum(len(a) for a in arrs) == total, (f, total)
         out = np.lib.format.open_memmap(run_dir / f, mode="w+", dtype=arrs[0].dtype, shape=(sum(len(a) for a in arrs),) + arrs[0].shape[1:])
         i = 0
         for a in arrs:
@@ -47,14 +58,11 @@ def main() -> None:
             i += len(a)
         out.flush()
     res = {k: v for k, v in R[0].items() if k not in ("rows", "part", "elapsed_s", "n_patches", "yes_no_mass_median", "yes_no_mass_lt_0.9", "frac_answer_yes")}
-    for k in ("n_image_tokens", "format_suffix", "image_processor", "batch_size", "image_mean_from", "revision"):
-        assert all(r.get(k) == R[0].get(k) for r in R), k
-    res.update({"merged_from": [d.name for d in parts], "n_patches": len(A) // A.prompt.nunique(),
+    res.update({"merged_from": [d.name for d in parts], "n_patches": total,
                 "elapsed_s": sum(r["elapsed_s"] for r in R),
                 "yes_no_mass_median": A.groupby("prompt")["yes_no_mass"].median().astype(float).to_dict(),
                 "yes_no_mass_lt_0.9": A.groupby("prompt")["yes_no_mass"].apply(lambda x: float((x < 0.9).mean())).to_dict(),
                 "frac_answer_yes": A.groupby("prompt")["score"].apply(lambda x: float((x > 0).mean())).to_dict()})
-    assert A.groupby("prompt")["row"].apply(lambda x: (np.sort(x.values) == np.arange(len(x))).all()).all(), "行が欠けているか重複している"
     (run_dir / "results.json").write_text(json.dumps(res, indent=2, ensure_ascii=False))
     print(json.dumps(res, ensure_ascii=False))
     complete_run(run_dir)
