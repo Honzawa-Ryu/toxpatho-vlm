@@ -24,6 +24,14 @@ def main() -> None:
         assert json.loads((d / "completion.json").read_text())["status"] == "completed", d
     R = [json.loads((d / "results.json").read_text()) for d in parts]
     assert [r["rows"][0] for r in R] == [0] + [r["rows"][1] for r in R[:-1]], "行の範囲が連続していない"
+    # 各 part で、行の範囲・index.parquet・すべての .npy の行数が揃っていることを、つなぐ前に確かめる（2026-12-16）。
+    names = sorted(f.name for f in parts[0].glob("*.npy"))
+    for d, r in zip(parts, R):
+        want = r["rows"][1] - r["rows"][0]
+        assert len(pd.read_parquet(d / "index.parquet")) == want, (d.name, "index.parquet", want)
+        assert sorted(f.name for f in d.glob("*.npy")) == names, (d.name, "npy の顔ぶれが違う")
+        for f in names:
+            assert len(np.load(d / f, mmap_mode="r")) == want, (d.name, f, want)
 
     run_dir = Path(get_run_dir(project_root, __file__, variant))
     write_run_metadata(run_dir, exp_name=Path(__file__).parent.name, variant_key=variant, merged_from=[d.name for d in parts])
