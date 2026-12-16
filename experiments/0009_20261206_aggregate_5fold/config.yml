@@ -20,8 +20,8 @@ qwen_tok:
   model_layers:                     # 層の数が違うモデル（0, 1/4, 1/2, 3/4, 最後）。2026-12-09 追加
     qwen35_9b: [0, 8, 16, 24, 32]
     qwen35_27b: [0, 16, 32, 48, 64]
-  model_fold_groups:                # 27B は Grace で 1 ジョブ 1 層・5 fold（抽出を 1 回にするため）。2026-12-09 追加
-    qwen35_27b: ["01234"]
+  model_fold_groups:                # 2026-12-09 追加。27B は当初 Grace で 1 ジョブ 1 層・5 fold の予定だったが、2026-12-11 に Andre で 01・23・4 に分けて回した（29641・29681〜29694）
+    qwen35_27b: ["01", "23", "4"]
   fold_groups: ["0", "1", "2", "3", "4"]    # 変種名 layer{L}__folds{G}（1 ジョブ 1 fold）
 uni:
   dir: outputs/0007_20261205_uni2h_same_protocol
