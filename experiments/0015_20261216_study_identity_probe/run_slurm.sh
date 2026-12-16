@@ -50,7 +50,7 @@ export HF_HUB_OFFLINE=1
 # =====================================================
 
 USE_LOCAL_SSD_INPUT=0
-USE_LOCAL_SSD_OUTPUT=1
+USE_LOCAL_SSD_OUTPUT=0
 
 # =====================================================
 # python path

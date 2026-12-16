@@ -51,7 +51,7 @@ def main() -> None:
     project_root = Path(os.environ["PROJECT_ROOT"])
     sys.path.insert(0, str(project_root))
     from lib.output_utils import complete_run, get_run_dir, write_run_metadata
-    from lib.probe import fit_softmax_multi, predict_softmax, to_device
+    from lib.probe import fit_softmax, predict_softmax, to_device
     from lib.within_wsi_eval import within_wsi_auroc
 
     import torch
@@ -180,35 +180,47 @@ def main() -> None:
     if "A" in parts:
         yt_all = torch.as_tensor(exp, device="cuda", dtype=torch.long)
         Cs = list(config["C_grid"])
-        j_fixed = Cs.index(config["C_fixed"])
         idx_boot = boot_idx(exp_of_wsi, np.random.default_rng(config["seed"]))
+        cache = run_dir / "a_parts"
+        cache.mkdir(exist_ok=True)
         for pos in feats:
             for layer in layers:
                 ta = time.time()
-                X = Xdev(pos, layer, sub)
-                oof = {"cv": np.full(n_sub, -1), "fixed": np.full(n_sub, -1)}
-                chosen = []
-                for w in range(n_wsi):
-                    te = wsi == w
-                    tr = ~te
-                    a = inner_assign(wsi, exp, tr, config["n_inner_folds"], np.random.default_rng(config["seed"] * 1000 + w))
-                    sc = np.full((config["n_inner_folds"], len(Cs)), np.nan)
-                    for j in range(config["n_inner_folds"]):
-                        iv = a == j
-                        itr = tr & ~iv
-                        if not iv.any():
-                            continue
-                        m = fit_softmax_multi(X[itr], yt_all[itr], Cs, config["max_iter"])
-                        p = predict_softmax(m, X[iv]).cpu().numpy()
-                        sc[j] = [bacc(exp[iv], p[c], n_cls) for c in range(len(Cs))]
-                    mean = np.nanmean(sc, axis=0)
-                    j_star = int(np.where(mean >= np.nanmax(mean) - config["tie_eps"])[0][0])
-                    m = fit_softmax_multi(X[tr], yt_all[tr], [Cs[j_star], Cs[j_fixed]], config["max_iter"])
-                    p = predict_softmax(m, X[te]).cpu().numpy()
-                    oof["cv"][te], oof["fixed"][te] = p[0], p[1]
-                    chosen.append(Cs[j_star])
-                del X
-                torch.cuda.empty_cache()
+                # 条件ごとに保存して、途中で止まっても続きから回せるようにする
+                # （-extra に回ると Preempt されうるため。2026-12-16）
+                f_ = cache / f"{pos}__L{layer}.npz"
+                if f_.exists():
+                    z = np.load(f_)
+                    oof, chosen = {"cv": z["cv"], "fixed": z["fixed"]}, list(z["chosen"])
+                    log.info(f"A {pos} L{layer}: 済みの結果を読む")
+                else:
+                    X = Xdev(pos, layer, sub)
+                    oof = {"cv": np.full(n_sub, -1), "fixed": np.full(n_sub, -1)}
+                    chosen = []
+                    for w in range(n_wsi):
+                        te = wsi == w
+                        tr = ~te
+                        a = inner_assign(wsi, exp, tr, config["n_inner_folds"], np.random.default_rng(config["seed"] * 1000 + w))
+                        sc = np.full((config["n_inner_folds"], len(Cs)), np.nan)
+                        for j in range(config["n_inner_folds"]):
+                            iv = a == j
+                            itr = tr & ~iv
+                            if not iv.any():
+                                continue
+                            for c, C_ in enumerate(Cs):
+                                m = fit_softmax(X[itr], yt_all[itr], C_, config["max_iter"])
+                                sc[j, c] = bacc(exp[iv], predict_softmax(m, X[iv]).cpu().numpy(), n_cls)
+                        mean = np.nanmean(sc, axis=0)
+                        j_star = int(np.where(mean >= np.nanmax(mean) - config["tie_eps"])[0][0])
+                        for scheme, C_ in (("cv", Cs[j_star]), ("fixed", config["C_fixed"])):
+                            m = fit_softmax(X[tr], yt_all[tr], C_, config["max_iter"])
+                            oof[scheme][te] = predict_softmax(m, X[te]).cpu().numpy()
+                        chosen.append(Cs[j_star])
+                        if (w + 1) % 20 == 0:
+                            log.info(f"  A {pos} L{layer}: 外側 {w + 1}/{n_wsi}（{time.time() - ta:.0f}s）")
+                    del X
+                    torch.cuda.empty_cache()
+                    np.savez(f_, cv=oof["cv"], fixed=oof["fixed"], chosen=np.array(chosen))
                 for scheme in ("cv", "fixed"):
                     b = bacc(exp, oof[scheme], n_cls)
                     lo, hi = boot_ci(exp, oof[scheme], idx_boot)
@@ -242,6 +254,7 @@ def main() -> None:
         P["slide_id"] = P["slide_id"].astype(str)
         for task in config["targets"]:
             Pt = P[(P["task"] == task) & ((P["y"] == 1) | P["is_N1"])]
+            per_comp = {}
             for (pos, layer), col in cols.items():
                 vals = []
                 for k in sorted(Pt["fold"].unique()):
@@ -249,13 +262,22 @@ def main() -> None:
                                           config["min_pos_per_wsi"], config["min_neg_per_wsi"])
                     if len(pw):
                         vals.append(pw.groupby("compound")["auroc"].mean())
-                per_comp = pd.concat(vals).groupby(level=0).mean()
-                auroc = float(per_comp.mean())
-                bs = np.array([rng_b.choice(per_comp.to_numpy(), len(per_comp), replace=True).mean()
-                               for _ in range(config["n_boot"])])
+                per_comp[(pos, layer)] = pd.concat(vals).groupby(level=0).mean().sort_index()
+            # 化合物の顔ぶれは条件によらず同じ（WSI を外す条件は陽性・陰性の数だけで決まり、スコアを見ない）。
+            # 条件どうしを対応させるため、引き直す化合物の組は 1 つの課題で 1 組だけ作って使い回す
+            # （2026-12-16、Neon の指摘 3）。
+            names = list(per_comp.values())[0].index
+            for v in per_comp.values():
+                if not v.index.equals(names):
+                    raise ValueError(f"{task}: 条件によって化合物の顔ぶれが違う")
+            draws = [rng_b.integers(0, len(names), len(names)) for _ in range(config["n_boot"])]
+            for (pos, layer), v in per_comp.items():
+                a_ = v.to_numpy()
+                auroc = float(a_.mean())
+                bs = np.array([a_[d].mean() for d in draws])
                 b_rows.append({"model": args.model, "task": task, "position": pos, "layer": layer,
                                "auroc_within_wsi_N1": auroc, "B_prime": (auroc - 0.5) / 0.5,
-                               "n_compounds": int(len(per_comp)),
+                               "n_compounds": int(len(a_)),
                                "ci_lo": float((np.percentile(bs, 2.5) - 0.5) / 0.5),
                                "ci_hi": float((np.percentile(bs, 97.5) - 0.5) / 0.5)})
         pd.DataFrame(b_rows).to_csv(run_dir / "b_summary.csv", index=False)
@@ -309,18 +331,31 @@ def main() -> None:
         for pos in config["perm_positions"]:
             layer = layers[-1] if pos == "last_neutral" else layers[len(layers) // 2]
             tp = time.time()
-            X = Xdev(pos, layer, sub)
+            pcache = run_dir / "perm_parts"
+            pcache.mkdir(exist_ok=True)
+            fp = pcache / f"{pos}__L{layer}.npy"
             rng_p = np.random.default_rng(config["seed"])
             Yw = np.stack([exp_of_wsi[rng_p.permutation(n_wsi)] for _ in range(config["n_perm"])])  # (P, n_wsi)
-            Y = torch.as_tensor(Yw[:, wsi], device="cuda", dtype=torch.long)                        # (P, n_sub)
-            oof = np.full((config["n_perm"], n_sub), -1)
-            for w in range(n_wsi):
-                te = wsi == w
-                tr = ~te
-                m = fit_softmax_multi(X[tr], Y[:, tr], [config["C_fixed"]], config["max_iter"])
-                oof[:, te] = predict_softmax(m, X[te]).cpu().numpy()
-            del X, Y
-            torch.cuda.empty_cache()
+            if fp.exists():
+                oof = np.load(fp)
+                log.info(f"perm {pos} L{layer}: 済みの結果を読む")
+            else:
+                X = Xdev(pos, layer, sub)
+                Y = torch.as_tensor(Yw[:, wsi], device="cuda", dtype=torch.long)                    # (P, n_sub)
+                oof = np.full((config["n_perm"], n_sub), -1, dtype=np.int16)
+                # 本番の A と同じ経路（1 問題ずつ、C = 1.0 固定）で解く。まとめて解くと
+                # 収束が揃わず、帰無の側だけ当てはまりが悪くなって検出力を過大に見積もる。
+                for w in range(n_wsi):
+                    te = wsi == w
+                    tr = ~te
+                    for p_ in range(config["n_perm"]):
+                        m = fit_softmax(X[tr], Y[p_, tr], config["C_fixed"], config["max_iter"])
+                        oof[p_, te] = predict_softmax(m, X[te]).cpu().numpy()
+                    if (w + 1) % 10 == 0:
+                        log.info(f"  perm {pos} L{layer}: 外側 {w + 1}/{n_wsi}（{time.time() - tp:.0f}s）")
+                del X, Y
+                torch.cuda.empty_cache()
+                np.save(fp, oof)
             hits = 0
             for p_ in range(config["n_perm"]):
                 yp = Yw[p_][wsi]
