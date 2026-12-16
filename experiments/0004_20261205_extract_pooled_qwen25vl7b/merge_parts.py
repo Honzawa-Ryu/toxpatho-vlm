@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import yaml
 
 
 def main() -> None:
@@ -31,7 +32,10 @@ def main() -> None:
         assert len(pd.read_parquet(d / "index.parquet")) == want, (d.name, "index.parquet", want)
         assert sorted(f.name for f in d.glob("*.npy")) == names, (d.name, "npy の顔ぶれが違う")
         for f in names:
-            assert len(np.load(d / f, mmap_mode="r")) == want, (d.name, f, want)
+            a = np.load(d / f, mmap_mode="r")
+            assert len(a) == want, (d.name, f, want)
+            a0 = np.load(parts[0] / f, mmap_mode="r")
+            assert a.dtype == a0.dtype and a.shape[1:] == a0.shape[1:], (d.name, f, a.dtype, a.shape)
 
     # 書き出す前に、全体の整合を確かめる（2026-12-16）。
     total = R[-1]["rows"][1]
@@ -40,8 +44,12 @@ def main() -> None:
     I = pd.concat([pd.read_parquet(d / "index.parquet") for d in parts], ignore_index=True)
     A = pd.concat([pd.read_parquet(d / "answer_scores.parquet") for d in parts], ignore_index=True)
     assert len(I) == total, (len(I), total)
+    # 指示文が丸ごと落ちていないかを、config.yml の顔ぶれと照らして確かめる（neutral は回答スコアを取らない）。
+    want_prompts = set(yaml.safe_load(open(Path(__file__).parent / "config.yml"))["prompts"]) - {"neutral"}
+    assert set(A["prompt"]) == want_prompts, (sorted(set(A["prompt"])), sorted(want_prompts))
     assert A.groupby("prompt")["row"].apply(lambda x: (np.sort(x.values) == np.arange(total)).all()).all(), "行が欠けているか重複している"
-    assert len(A) == total * A.prompt.nunique(), (len(A), total, A.prompt.nunique())
+    assert len(A) == total * len(want_prompts), (len(A), total, len(want_prompts))
+    assert names == sorted([f"last_{p}.npy" for p in want_prompts | {"neutral"}] + ["image_mean.npy", "image_max.npy"]), names
 
     run_dir = Path(get_run_dir(project_root, __file__, variant))
     write_run_metadata(run_dir, exp_name=Path(__file__).parent.name, variant_key=variant, merged_from=[d.name for d in parts])
@@ -49,9 +57,7 @@ def main() -> None:
     A.to_parquet(run_dir / "answer_scores.parquet", index=False)
     for f in names:
         arrs = [np.load(d / f, mmap_mode="r") for d in parts]
-        assert all(a.dtype == arrs[0].dtype and a.shape[1:] == arrs[0].shape[1:] for a in arrs), f
-        assert sum(len(a) for a in arrs) == total, (f, total)
-        out = np.lib.format.open_memmap(run_dir / f, mode="w+", dtype=arrs[0].dtype, shape=(sum(len(a) for a in arrs),) + arrs[0].shape[1:])
+        out = np.lib.format.open_memmap(run_dir / f, mode="w+", dtype=arrs[0].dtype, shape=(total,) + arrs[0].shape[1:])
         i = 0
         for a in arrs:
             out[i:i + len(a)] = a
