@@ -28,14 +28,29 @@ qwen_tok:
     medgemma_27b: [0, 15, 31, 46, 62]
     gemma4_26b_a4b: [0, 7, 15, 22, 30]
     medgemma2_26b_a4b: [0, 7, 15, 22, 30]
-  # 0006 は中立の指示文しか使わないので、0005 の「書式あり／なし」の 2 変種で同じ出力を使う。
-  # 0009 を書式なしの 0005 に当てるときは、0006 の変種名を書式ありのほうに向ける必要がある（未実装）。
   model_fold_groups:                # 2026-12-09 追加。27B は当初 Grace で 1 ジョブ 1 層・5 fold の予定だったが、2026-12-11 に Andre で 01・23・4 に分けて回した（29641・29681〜29694）
     qwen35_27b: ["01", "23", "4"]
   fold_groups: ["0", "1", "2", "3", "4"]    # 変種名 layer{L}__folds{G}（1 ジョブ 1 fold）
 uni:
   dir: outputs/0007_20261205_uni2h_same_protocol
   fold_groups: ["012", "34"]        # 変種名 folds{G}
+# 0009 の変種（--model で選ぶ）。ここに無い名前は pooled=<名前>__size504__folds01234・tok=<名前> とみなす。
+# - pooled: 0005 の出力ディレクトリ名。0004 の出力は末尾の __folds01234 を取った名前。
+# - tok: 0006 の変種名の接頭辞に使うモデル名。0006 は中立の指示文しか使わないので、
+#   書式あり／なしの 2 変種は同じ 0006 を指す（事前登録 2 節）。
+# - tok: null は 0006 を読まない。MedGemma 2 の 1120 は 1 層の特徴が約 60 GB で 0006 に載せられず、
+#   280 の 0006 と混ぜると解像度の違う条件の比較になるため（事前登録 1 節）。
+#   この変種では 0006 由来の方式と組を出さず、残る組のブートストラップは 280 の変種とは別の乱数の列で引く
+#   （比べるデータ自体が違うので、両者で再標本を共有する意味は無い）。
+variants:
+  gemma3_27b:                {pooled: gemma3_27b__size504__folds01234,                tok: gemma3_27b}
+  gemma3_27b_nofmt:          {pooled: gemma3_27b__size504__nofmt__folds01234,          tok: gemma3_27b}
+  medgemma_27b:              {pooled: medgemma_27b__size504__folds01234,               tok: medgemma_27b}
+  medgemma_27b_nofmt:        {pooled: medgemma_27b__size504__nofmt__folds01234,        tok: medgemma_27b}
+  gemma4_26b_a4b:            {pooled: gemma4_26b_a4b__size504__folds01234,             tok: gemma4_26b_a4b}
+  medgemma2_26b_a4b:         {pooled: medgemma2_26b_a4b__size504__folds01234,          tok: medgemma2_26b_a4b}
+  medgemma2_26b_a4b_mst1120: {pooled: medgemma2_26b_a4b__size504__mst1120__folds01234, tok: null}
+
 neg_modes: [plain, hard]
 # 化合物単位の対応ブートストラップを出す組（A − B）。どの負例（N1/N2/N3）でも出す。
 pairs:

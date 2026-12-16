@@ -19,17 +19,22 @@ def main() -> None:
 
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default="", help="0006 の alt_models の名前（空なら Qwen2.5-VL-7B）。0005 は <model>__size504__folds01234 を読む")
+    ap.add_argument("--model", default="", help="config.yml の variants の名前（空なら Qwen2.5-VL-7B）。variants に無い名前は <名前>__size504__folds01234 と 0006 の <名前>__ を読む")
     args = ap.parse_args()
     config = yaml.safe_load(open(Path(__file__).parent / "config.yml"))
     variant_key = "default"
     qprefix = ""
+    use_tok = True
     if args.model:
-        config["pooled_dir"] = str(Path(config["pooled_dir"]).parent / f"{args.model}__size504__folds01234")
-        config["extract_dir"] = str(Path(config["extract_dir"]).parent / f"{args.model}__size504")
-        qprefix = f"{args.model}__"
-        config["qwen_tok"]["layers"] = config["qwen_tok"].get("model_layers", {}).get(args.model, config["qwen_tok"]["layers"])
-        config["qwen_tok"]["fold_groups"] = config["qwen_tok"].get("model_fold_groups", {}).get(args.model, config["qwen_tok"]["fold_groups"])
+        v = config.get("variants", {}).get(args.model, {"pooled": f"{args.model}__size504__folds01234", "tok": args.model})
+        config["pooled_dir"] = str(Path(config["pooled_dir"]).parent / v["pooled"])
+        assert v["pooled"].endswith("__folds01234"), v["pooled"]
+        config["extract_dir"] = str(Path(config["extract_dir"]).parent / v["pooled"][: -len("__folds01234")])
+        use_tok = v["tok"] is not None
+        if use_tok:
+            qprefix = f"{v['tok']}__"
+            config["qwen_tok"]["layers"] = config["qwen_tok"].get("model_layers", {}).get(v["tok"], config["qwen_tok"]["layers"])
+            config["qwen_tok"]["fold_groups"] = config["qwen_tok"].get("model_fold_groups", {}).get(v["tok"], config["qwen_tok"]["fold_groups"])
         variant_key = args.model
     run_dir = Path(get_run_dir(project_root, __file__, variant_key, output_root=os.environ.get("OUTPUT_ROOT")))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
@@ -52,13 +57,13 @@ def main() -> None:
     M = P5[base_cols + pooled_methods].copy()
     assert set(M["fold"].unique()) == set(folds), M["fold"].unique()
 
-    # --- 0006: 層の選択と、選んだ層の test のスコア ---
+    # --- 0006: 層の選択と、選んだ層の test のスコア（use_tok が False の変種では読まない） ---
     qc = config["qwen_tok"]
     qdir = project_root / qc["dir"]
     layer_rows, tok_arrays, sel = [], {}, []
-    inner = {(l, g): pd.read_csv(qdir / f"{qprefix}layer{l}__folds{g}" / "inner_cv.csv") for l in qc["layers"] for g in qc["fold_groups"]}
-    preds = {(l, g): pd.read_parquet(qdir / f"{qprefix}layer{l}__folds{g}" / "predictions.parquet") for l in qc["layers"] for g in qc["fold_groups"]}
-    for task in M["task"].unique():
+    inner = {} if not use_tok else {(l, g): pd.read_csv(qdir / f"{qprefix}layer{l}__folds{g}" / "inner_cv.csv") for l in qc["layers"] for g in qc["fold_groups"]}
+    preds = {} if not use_tok else {(l, g): pd.read_parquet(qdir / f"{qprefix}layer{l}__folds{g}" / "predictions.parquet") for l in qc["layers"] for g in qc["fold_groups"]}
+    for task in (M["task"].unique() if use_tok else []):
         for neg in config["neg_modes"]:
             col = f"qwen_tok_{neg}"
             arr = None
@@ -85,9 +90,12 @@ def main() -> None:
                 assert np.isfinite(ts[te].astype(np.float32)).all()
                 arr[te] = ts[te]
             tok_arrays[f"qwen_tok_sel/token_scores_{task}_{neg}.npy"] = arr
-    S = pd.concat(sel).pivot_table(index=["task", "row"], columns="col", values="score").reset_index()
-    S.columns.name = None
-    M = M.merge(S, on=["task", "row"], how="left", validate="one_to_one")
+    if use_tok:
+        S = pd.concat(sel).pivot_table(index=["task", "row"], columns="col", values="score").reset_index()
+        S.columns.name = None
+        M = M.merge(S, on=["task", "row"], how="left", validate="one_to_one")
+    else:
+        log.info("この変種は 0006 を読まない（config.yml の variants で tok: null）。0006 由来の方式と組は出さない")
 
     # --- 0007: UNI2-h ---
     uc = config["uni"]
@@ -110,6 +118,15 @@ def main() -> None:
     U.columns = [f"uni_{'cls' if m == 'cls_lr' else 'tok'}_{n}" for m, n in U.columns]
     M = M.merge(U.reset_index(), on=["task", "row"], how="left", validate="one_to_one")
 
+    # --- 分割の検査（所見ごとに、化合物と WSI がちょうど 1 つの fold に属すること。2026-12-16 追加） ---
+    for task, P in M.groupby("task"):
+        assert set(P["fold"].unique()) == set(folds), (task, sorted(P["fold"].unique()))
+        for key in ("compound", "slide_id"):
+            n = P.groupby(key)["fold"].nunique()
+            assert (n == 1).all(), (task, key, n[n > 1].to_dict())
+        log.info(f"{task}: fold ごとの化合物 {P.groupby('fold')['compound'].nunique().to_dict()}, "
+                 f"WSI {P.groupby('fold')['slide_id'].nunique().to_dict()}")
+
     methods = [c for c in M.columns if c not in base_cols]
     miss = M[methods].isna().sum()
     log.info(f"missing scores per method: {miss[miss > 0].to_dict()}")
@@ -118,7 +135,8 @@ def main() -> None:
     for key, a in tok_arrays.items():
         (run_dir / key).parent.mkdir(parents=True, exist_ok=True)
         np.save(run_dir / key, a)
-    pd.DataFrame(layer_rows).to_csv(run_dir / "layer_choice.csv", index=False)
+    LC = pd.DataFrame(layer_rows, columns=["task", "neg_mode", "fold", "layer", "inner_auroc"] if not layer_rows else None)
+    LC.to_csv(run_dir / "layer_choice.csv", index=False)
 
     # --- 評価 ---
     summary, W = [], []
@@ -148,7 +166,15 @@ def main() -> None:
                              "p_le_margin": float((bs <= config["rq1_margin"]).mean())})
         return pd.DataFrame(boot)
 
-    B = paired_boot(W, config["pairs"])
+    # 使えない方式を含む組は出さない（0006 を読まない変種）。乱数の列が変わるので、
+    # 同じ変種を 0006 ありとなしの両方で出して並べることはしない（config.yml の variants を参照）。
+    pairs = [[a, b] for a, b in config["pairs"] if a in methods and b in methods]
+    dropped = [p_ for p_ in config["pairs"] if list(p_) not in pairs]
+    assert ["probe_a", "answer"] in pairs, "RQ1 の主の組が無い"
+    assert use_tok or all("qwen_tok" in a or "qwen_tok" in b for a, b in dropped), dropped
+    if dropped:
+        log.info(f"出さない組: {dropped}")
+    B = paired_boot(W, pairs)
 
     # --- RQ1 の判定（主: 単細胞壊死 N1 の probe_a − answer。副は Holm 法、片側「差 ≤ 0.05」のブートストラップ p） ---
     margin = config["rq1_margin"]
@@ -207,7 +233,7 @@ def main() -> None:
            "sensitivity_mass": {"min_mass": config["sensitivity_mass_min"], "counts": sens_n.to_dict("records"),
                                 "n_left": n_left.to_dict("records"),
                                 "probe_a_minus_answer": B2.to_dict("records")},
-           "layer_choice": pd.DataFrame(layer_rows)[["task", "neg_mode", "fold", "layer"]].to_dict("records")}
+           "layer_choice": LC[["task", "neg_mode", "fold", "layer"]].to_dict("records")}
     (run_dir / "results.json").write_text(json.dumps(res, indent=2, ensure_ascii=False, default=float))
     log.info("\n" + piv.round(3).to_string())
     log.info("\n" + R1.to_string())
