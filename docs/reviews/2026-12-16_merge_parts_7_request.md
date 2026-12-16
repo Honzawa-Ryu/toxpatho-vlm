@@ -1,6 +1,6 @@
 # 再レビュー依頼（0004 の結合スクリプト、第 7 回）
 
-対象: `experiments/0004_20261205_extract_pooled_qwen25vl7b/merge_parts.py`（コミット: 下記）
+対象: `experiments/0004_20261205_extract_pooled_qwen25vl7b/merge_parts.py`（コミット 4b37c5f）
 前回: 14bd1c7。指摘 2 点を直しました。
 
 1. **`.npy` の dtype・形の検証を書き出し前に移した**: part ごとの行数の確認と同じ場所（`get_run_dir()` の前）で、`parts[0]` と dtype・shape[1:] が一致することを確かめます。連結のループからは外しました。
