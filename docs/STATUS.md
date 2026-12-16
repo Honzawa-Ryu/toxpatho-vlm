@@ -4,6 +4,8 @@
 
 ## 現在の状態
 
+- **結果のまとめは `docs/report.md`**（結果が出るたびに書き足す。結論の確定には Neon と Astra の承認が要る）。
+
 - 計画は `docs/plan.md` の v0.4。関連研究は `docs/related_work_mllm_internal.md`。事前登録は `docs/preregistration.md`（週 1 の結果で固定済み）。
 - クラスタの置き場は `/workspace/filesrv02/honzawa/01-toxpatho/toxpatho-vlm`（WSL から rsync。手元が正）。
 - 計算場所（本人の決定、2026-12-09）: ほかのリポジトリは Andre に移ったが、このリポジトリは Grace を使うため filesrv02 に残し、今まで通り Creator・Grace で動かす。Andre（andre01）が空いていればそちらも使う（その場合は必要なファイルを `/workspace/andre01/honzawa/` 側にそろえる。Andre からは filesrv02 が見えない）。toxpatho-uni は `/workspace/filesrv02/honzawa/toxpatho-uni`、patch-prototype-making は `02-playground/` の下。
