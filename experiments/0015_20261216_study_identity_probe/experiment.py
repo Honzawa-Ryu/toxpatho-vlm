@@ -470,8 +470,16 @@ def main() -> None:
             log.info(f"perm {pos} L{layer}: 検出力 {power:.3f}（{hits}/{config['n_perm']}、{time.time() - tp:.0f}s）")
         pd.DataFrame(p_rows).to_csv(run_dir / "perm.csv", index=False)
         pw = results["perm_power"]
-        results["perm_power_ok"] = bool(min(pw.values()) >= 0.8)
-        log.info(f"予備の検出力: {pw}（0.8 以上が両方なら同等性を主張してよい: {results['perm_power_ok']}）")
+        results["perm_positions_run"] = perm_positions
+        # 位置ごとに分けて回したときは、このジョブだけでは判定しない。
+        # 片方の条件だけで真になってしまうため（2026-12-17、Astra の指摘 1）。
+        # 全部の位置を回したときだけ判定を書き、分けたときは集計の側で
+        # 両方の results.json を読んで min(検出力) >= 0.8 を見る。
+        if sorted(perm_positions) == sorted(config["perm_positions"]):
+            results["perm_power_ok"] = bool(min(pw.values()) >= 0.8)
+            log.info(f"予備の検出力: {pw}（0.8 以上が両方なら同等性を主張してよい: {results['perm_power_ok']}）")
+        else:
+            log.info(f"予備の検出力: {pw}（位置を分けて回したので、判定は両方そろってから）")
 
     # 落とした列は、途中から再開して Xdev を通らなかった条件でも記録できるよう、表から数え直す
     results["nonfinite_dropped_cols"] = dropped if nonfinite is None else {
