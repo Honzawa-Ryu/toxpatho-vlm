@@ -85,11 +85,21 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, help="config の models の名前、または uni2h")
     ap.add_argument("--parts", default="auto", help="A,B,C,perm のうち回すもの（auto は A,B,C と、perm_model なら perm）")
+    # 置換は 1 条件で約 10 時間かかり（2026-12-17 の実測。帰無のラベルは当てはめに
+    # 反復が要るので、A の 1 条件より 1 桁長い）、2 条件を 1 ジョブに入れるとジョブの
+    # 上限 16 時間に収まらない。位置ごとに別のジョブへ分けられるようにする。
+    # 計算の中身は変わらず、回す条件を選ぶだけ。
+    ap.add_argument("--perm-position", default="", help="置換で回す位置（空なら config の perm_positions すべて）")
     args = ap.parse_args()
     config = yaml.safe_load(open(Path(__file__).parent / "config.yml"))
     parts = ["A", "B", "C"] + (["perm"] if args.model == config["perm_model"] else []) \
         if args.parts == "auto" else args.parts.split(",")
+    perm_positions = [args.perm_position] if args.perm_position else list(config["perm_positions"])
+    if any(q not in config["perm_positions"] for q in perm_positions):
+        raise ValueError(f"config の perm_positions に無い位置: {perm_positions}")
     variant_key = args.model if args.parts == "auto" else f"{args.model}__{'_'.join(parts)}"
+    if args.perm_position:
+        variant_key += f"__{args.perm_position}"
     run_dir = Path(get_run_dir(project_root, __file__, variant_key, output_root=os.environ.get("OUTPUT_ROOT")))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(sys.stdout), logging.FileHandler(run_dir / "experiment.log")])
@@ -409,7 +419,7 @@ def main() -> None:
             {**{k: config[k] for k in ("seed", "min_wsi_per_exp", "C_fixed", "max_iter", "n_perm",
                                        "patches", "extract_root", "layers")},
              "input": input_id}, sort_keys=True).encode()).hexdigest()
-        for pos in config["perm_positions"]:
+        for pos in perm_positions:
             layer = layers[-1] if pos == "last_neutral" else layers[len(layers) // 2]
             tp = time.time()
             pcache = run_dir / "perm_parts"

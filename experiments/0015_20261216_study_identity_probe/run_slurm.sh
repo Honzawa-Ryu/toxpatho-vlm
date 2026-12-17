@@ -68,7 +68,7 @@ PYTHON_PATH="${PROJECT_ROOT}/experiments/${EXP_NAME}/experiment.py"
 # =====================================================
 
 RUN_MODE="single"
-RUN_COMMAND="python ${PYTHON_PATH} --model=${MODEL} --parts=${PARTS:-auto}"
+RUN_COMMAND="python ${PYTHON_PATH} --model=${MODEL} --parts=${PARTS:-auto} --perm-position=${PERM_POSITION:-}"
 
 # =====================================================
 # Array run にしたい場合
