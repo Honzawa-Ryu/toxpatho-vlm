@@ -7,12 +7,13 @@
 #
 # 投入（clone のルートで。実パスと課題グループはこのリポジトリに書かない）:
 #   mkdir -p logs/parity
-#   qsub -W group_list=<課題グループ> -v HF_HUB_CACHE=<HF キャッシュ> tools/miyabi/smoke_0006_parity.sh
+#   qsub -W group_list=<課題グループ> -v HF_HUB_CACHE=<HF キャッシュ>,MODEL=medgemma_27b tools/miyabi/smoke_0006_parity.sh
+#   （debug-g は上限 30 分なので 1 モデル 1 ジョブ。MODEL を省くと 2 モデルを続けて流す）
 #
 #PBS -N 0006_parity_smoke
-#PBS -q short-g
+#PBS -q debug-g
 #PBS -l select=1
-#PBS -l walltime=01:00:00
+#PBS -l walltime=00:30:00
 #PBS -j oe
 #PBS -o logs/parity/
 
@@ -41,8 +42,13 @@ run() {  # $1 モデル名、$2 層
 }
 
 status=0
-run medgemma_27b   0,15,31,46,62 || status=1
-run gemma4_26b_a4b 0,7,15,22,30  || status=1
+case "${MODEL:-all}" in
+  medgemma_27b)   run medgemma_27b   0,15,31,46,62 || status=1 ;;
+  gemma4_26b_a4b) run gemma4_26b_a4b 0,7,15,22,30  || status=1 ;;
+  all) run medgemma_27b   0,15,31,46,62 || status=1
+       run gemma4_26b_a4b 0,7,15,22,30  || status=1 ;;
+  *) echo "!! MODEL は medgemma_27b か gemma4_26b_a4b" >&2; exit 1 ;;
+esac
 
 rm -rf "${OUT}"   # npz は判断に使わないので残さない
 echo "== $(date -Is) 終了 status=${status}"
