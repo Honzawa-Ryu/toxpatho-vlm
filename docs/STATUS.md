@@ -9,7 +9,7 @@ Miyabi で新しく起動するエージェントは、まずこの節を読む�
 **決まっていること（本人の決定、2026-12-18）**
 - 0006 の Gemma 系 20 本のうち、まだ始まっていない **MedGemma 27B・Gemma 4 26B-A4B・MedGemma 2（280）の 15 本**を Miyabi-G（GH200、aarch64、H100 96 GB）で回す。Gemma 3 27B の 5 本は Andre で最後まで回す（モデルの中で機械を混ぜない）。
 - データを Miyabi に置くことは本人が確認済み（利用条件に問題なし）。
-- 層は投入計画どおり。Gemma 3 系（MedGemma 27B）は `0 15 31 46 62`、Gemma 4 系は `0 7 15 22 30`。1 ジョブ = 1 層 × 5 fold（`FOLDS` は空）。MoE の 2 モデルは config の `moe: true` で 1 パッチずつ流れる。
+- 層は投入計画どおり。Gemma 3 系（MedGemma 27B）は `0 15 31 46 62`、Gemma 4 系は `0 7 15 22 30`。1 ジョブ = 1 層 × 5 fold（`FOLDS=0,1,2,3,4` を明示して渡す。config の既定は fold 0 だけ。Andre の Gemma 3 27B も folds01234 で回っている）。MoE の 2 モデルは config の `moe: true` で 1 パッチずつ流れる。
 
 **済んだこと**
 - 転送と重み取得のスクリプト: `tools/miyabi/transfer_0006.sh`（WSL で回す）、`tools/miyabi/download_weights.sh`（Miyabi で回す）。
