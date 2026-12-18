@@ -53,15 +53,16 @@ def main() -> None:
                                 "gemma3_27b", "medgemma_27b", "gemma4_26b_a4b", "medgemma2_26b_a4b"]]
 
     # --- A: EXP_ID（24 試験）の当てやすさ。C は外側 fold ごとの入れ子 CV ---
-    a = load("a")
-    a = a[a["C_scheme"] == "cv"]
+    a_all = load("a")
+    a = a_all[a_all["C_scheme"] == "cv"]
+    fix = a_all[a_all["C_scheme"] == "fixed"].set_index(["model", "position", "layer"])["A_prime"]
     ab = best(a, "A_prime", ["model", "position"])
-    pa = ab.pivot(index="model", columns="position", values="A_prime").reindex(order)
-    pl = ab.pivot(index="model", columns="position", values="layer").reindex(order)
-    print("## A: 試験の身元（EXP_ID 24 クラス）の A' の最大（層をまたぐ）\n")
-    print(md(pa.reindex(columns=[c for c in POS if c in pa.columns]).reset_index()))
-    print("\n最大を取った層:\n")
-    print(pl.reindex(columns=[c for c in POS if c in pl.columns]).reset_index().to_markdown(index=False))
+    ab["A_fixed"] = [fix.get((r["model"], r["position"], r["layer"]), float("nan")) for _, r in ab.iterrows()]
+    print("## A: 試験＋化合物の背景差（EXP_ID 24 クラス）の A' の最大（層をまたぐ）\n")
+    print("A_fixed は同じ層で C = 1.0 に固定したときの A'（頑健性の確認）。\n")
+    print(md(ab.assign(model=lambda d_: pd.Categorical(d_["model"], order, ordered=True))
+             .sort_values(["position", "model"])
+             [["model", "position", "layer", "A_prime", "ci_lo", "ci_hi", "A_fixed"]]))
 
     print("\n## A: 層ごとの A'（位置ごと）\n")
     for pos in POS:
@@ -76,10 +77,13 @@ def main() -> None:
     b = load("b")
     bb = best(b, "B_prime", ["model", "position", "task"])
     print("\n\n## B: 所見の B'（= 2·AUROC − 1、WSI 内・負例 N1）の最大（層をまたぐ）\n")
+    print("対象は所見ごとの陽性＋N1 で、分割は事前登録の化合物 5 fold。")
+    print("A（正常実質 3,598 枚・leave-one-WSI-out）とは対象も分割も違う。\n")
+    print(md(b.groupby("task")[["n_compounds", "n_folds"]].max().reset_index()))
     for task in sorted(b["task"].unique()):
-        t = bb[bb["task"] == task].pivot(index="model", columns="position", values="B_prime").reindex(order)
+        s = bb[bb["task"] == task].assign(model=lambda d_: pd.Categorical(d_["model"], order, ordered=True))
         print(f"\n### {task}\n")
-        print(md(t.reindex(columns=[c for c in POS if c in t.columns]).reset_index()))
+        print(md(s.sort_values(["position", "model"])[["model", "position", "layer", "B_prime", "ci_lo", "ci_hi"]]))
 
     # --- A と B を同じ層で並べる（身元と所見のトレードオフ） ---
     print("\n\n## A と B を同じ層で（B' が最大の層での A'）\n")
@@ -90,15 +94,39 @@ def main() -> None:
             continue
         rows.append({"model": r["model"], "task": r["task"], "position": r["position"],
                      "layer": int(r["layer"]), "B_prime": r["B_prime"], "A_prime": m["A_prime"].iloc[0]})
+    # 比（B'/A'）は取らない。design_study_effect.md 51-52 行で、次元数と分類の難しさの差が
+    # 消えず A' が偶然付近だと発散するため採らないと決めてある（2026-12-18 の両者の指摘）。
     ab2 = pd.DataFrame(rows)
-    ab2["B/A"] = ab2["B_prime"] / ab2["A_prime"]
     ab2["model"] = pd.Categorical(ab2["model"], order, ordered=True)
     print(md(ab2.sort_values(["task", "model", "position"])))
 
+    # --- 層の選び方の感度（UNI2-h は 1 条件、MLLM は 8 層から最大を取るので上に偏る）---
+    print("\n\n## 層の選び方の感度（最大 / 最終層固定 / 層 0 固定）\n")
+    print("UNI2-h は CLS の 1 条件しかないのに MLLM は 8 層から最大を取るため、"
+          "層をまたいだ最大は MLLM の側に偏る。固定の層でも並べる（2026-12-18 の両者の指摘）。\n")
+    for name, d, val in [("A'", a, "A_prime"), ("B' mitosis", b[b["task"] == "mitosis"], "B_prime"),
+                         ("B' single_cell_necrosis", b[b["task"] == "single_cell_necrosis"], "B_prime")]:
+        print(f"\n### {name}\n")
+        out = []
+        for how in ["最大", "最終層", "層0"]:
+            if how == "最大":
+                s = d.loc[d.groupby(["model", "position"], sort=False)[val].idxmax()]
+            elif how == "最終層":
+                s = d.loc[d.groupby(["model", "position"], sort=False)["layer"].idxmax()]
+            else:
+                s = d[d["layer"] == 0]
+            t_ = s.pivot_table(index="model", columns="position", values=val).reindex(order)
+            t_.columns = pd.MultiIndex.from_product([[how], t_.columns])
+            out.append(t_)
+        w = pd.concat(out, axis=1)
+        w.columns = [f"{a_}/{b_}" for a_, b_ in w.columns]
+        print(md(w.reset_index()))
+
     # --- C: k 近傍で所見を共有する割合 ÷ 試験を共有する割合 ---
     # last_neutral の層 0 は中立プロンプトの最終トークンの埋め込みそのもので、画像の情報が入らない。
-    # 実際 A' = -0.024（偶然水準）・share_exp = 0.0009 が 8 モデルすべてで小数点以下まで一致し、
-    # ratio は 315 になる。近傍が無作為に散っているだけなので、C の最大からは外す（2026-12-18）。
+    # 全パッチが同一の点に縮退するので近傍は同点の解き方だけで決まり、A' = -0.024（偶然水準）・
+    # share_exp = 0.0009 が 8 モデルすべてで小数点以下まで一致して ratio が 315 になる。
+    # 構造的な退化なので C の最大からは外す（2026-12-18、両者の指摘）。
     c = load("c")
     deg = (c["position"] == "last_neutral") & (c["layer"] == 0)
     print(f"\n（C から外した退化条件: last_neutral L0 を {int(deg.sum())} 行。"
