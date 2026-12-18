@@ -362,7 +362,7 @@ image_max と last_neutral はさらに低く、A′ の最大は image_max が 
 
 - **点推定では、どの MLLM も、どの取り出し位置でも UNI2-h を下回ります**（0.340〜0.574 対 0.665）。
 - 区間で見ると、**24 条件のうち 23 条件**で MLLM の 95% 区間の上端が UNI2-h の区間の下端（0.619）を下回ります。例外は MedGemma 27B の image_mean（上端 0.634）です。ただしこれは**別々に出した区間を見比べたもので、差の区間ではありません**。対応ブートストラップでの差は出していません。
-- モデルの中では **image_mean が最も高く、8 モデル中 8 つで last_neutral を上回ります**。image_max と last_neutral の順は一定ではありません（Qwen2.5-VL 7B と Patho-R1 7B では image_max のほうが低く、残る 6 モデルでは image_max のほうが高い）。
+- モデルの中では **image_mean が最も高く、8 モデル中 8 つで last_neutral を上回ります**。image_max と last_neutral の順は一定ではありません（Qwen2.5-VL 7B・Patho-R1 7B・Gemma 3 27B の 3 モデルでは image_max のほうが低く、残る 5 モデルでは image_max のほうが高い。ただし Gemma 3 27B の差は 0.4193 対 0.4194 で、ほとんどありません）。
 - ただし **MLLM でも背景差は残っています**。偶然は 0 で、最小の Qwen2.5-VL 7B（image_max）でも 0.340 [0.317, 0.402] です。
 
 ### 8.3 B: 所見の読み出しやすさ
