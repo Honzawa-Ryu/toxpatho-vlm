@@ -313,7 +313,11 @@ def main() -> None:
             P = P[P["neg_mode"] == "plain"]
             cols = {("uni_cls", 0): "cls_lr"}
         else:
-            d0005 = project_root / config["probe0005_root"] / f"{ex.name}__folds01234"
+            # 0005 は既定の変種（qwen25_vl_7b の size504）だけ --extract-variant 無しで回してあり、
+            # 出力名に変種名が付かない（outputs/0005_.../folds01234）。ほかは <変種>__folds01234。
+            # 2026-12-18、ジョブ 30130 がここで FileNotFoundError になって判明。
+            d0005 = project_root / config["probe0005_root"] / (
+                "folds01234" if ex.name == config["probe0005_default_variant"] else f"{ex.name}__folds01234")
             P = pd.read_parquet(d0005 / "predictions.parquet")
             lc = pd.read_csv(d0005 / "layer_curve.csv").set_index(["task", "method", "layer"])["within_wsi_N1"]
             cols = {(pos, l): f"{config['positions'][pos]['probe']}__L{l}" for pos in config["positions"] for l in layers}

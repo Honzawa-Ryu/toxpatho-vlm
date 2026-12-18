@@ -12,6 +12,7 @@
 seed: 0
 extract_root: outputs/0004_20261205_extract_pooled_qwen25vl7b   # PROJECT_ROOT からの相対
 probe0005_root: outputs/0005_20261205_probe_pooled_vs_answer
+probe0005_default_variant: size504       # 0005 でこの変種だけは出力名に変種名が付かない（folds01234）
 uni2h_root: outputs/0007_20261205_uni2h_same_protocol
 uni2h_runs: [folds012, folds34]          # 0007 は外側 fold を 2 本に分けて回してある
 hf_hub_cache: /workspace/filesrv02/honzawa/data/models/hf_hub
