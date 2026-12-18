@@ -23,7 +23,8 @@ models=("$@")
 [ ${#models[@]} -gt 0 ] || models=(medgemma_27b gemma4_26b_a4b medgemma2_26b_a4b)
 
 # 取得用の小さな venv（SIF はログインノードのアーキテクチャに左右されるので使わない）
-DL_VENV="${HF_HUB_CACHE}/../.hf-download-venv"
+mkdir -p "${HF_HUB_CACHE}"
+DL_VENV="${HF_HUB_CACHE}/.download-venv"   # キャッシュの中に置く（1 つ上はグループ共通で書けないことがある）
 if [ ! -x "${DL_VENV}/bin/python" ]; then
   python3 -m venv "${DL_VENV}"
   "${DL_VENV}/bin/pip" install -q -U "huggingface_hub[hf_xet]"
