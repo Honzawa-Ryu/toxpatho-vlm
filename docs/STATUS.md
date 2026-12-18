@@ -1,6 +1,42 @@
 # STATUS（mllm ブランチ）
 
-最終更新: 2026-12-17
+最終更新: 2026-12-18
+
+## 引き継ぎ: 0006 の Gemma 系 3 モデルを Miyabi-G へ移す（2026-12-18）
+
+Miyabi で新しく起動するエージェントは、まずこの節を読む。HEAD は `e8c702c` 以降（この節を足したコミット）。
+
+**決まっていること（本人の決定、2026-12-18）**
+- 0006 の Gemma 系 20 本のうち、まだ始まっていない **MedGemma 27B・Gemma 4 26B-A4B・MedGemma 2（280）の 15 本**を Miyabi-G（GH200、aarch64、H100 96 GB）で回す。Gemma 3 27B の 5 本は Andre で最後まで回す（モデルの中で機械を混ぜない）。
+- データを Miyabi に置くことは本人が確認済み（利用条件に問題なし）。
+- 層は投入計画どおり。Gemma 3 系（MedGemma 27B）は `0 15 31 46 62`、Gemma 4 系は `0 7 15 22 30`。1 ジョブ = 1 層 × 5 fold（`FOLDS` は空）。MoE の 2 モデルは config の `moe: true` で 1 パッチずつ流れる。
+
+**済んだこと**
+- 転送と重み取得のスクリプト: `tools/miyabi/transfer_0006.sh`（WSL で回す）、`tools/miyabi/download_weights.sh`（Miyabi で回す）。
+- 重み: MedGemma 27B・Gemma 4 26B-A4B は取得完了（revision は config と一致）。MedGemma 2 は途中で止まり、取り直し中（ログインノードは 1〜1.5 分で処理を止める。取り直すと続きから進む。大きな取得はプリポストのジョブで回す）。
+- 置き場（Miyabi 上の実パスは本人から聞く。このリポジトリは公開なので書かない）:
+  - clone: `<MIYABI_ROOT>`
+  - HF キャッシュ: `<MIYABI_WORK>/data/models/hf_hub`（ジョブの `HF_HUB_CACHE`。`HF_HUB_OFFLINE=1` で回す）
+
+**まだ確かめていないこと**
+1. `transfer_0006.sh` を回したか、照合が「一致」で終わったか。運ぶのは `env/env-aarch64.sif`・`.venv-tf5-aarch64`・`outputs/0002_20261205_audit_patch_set/default/patches_256_uint8.npy`・`data/inputs_0006/`・HF キャッシュの `kernels--kernels-community--*`。無ければ本人に頼む（ワンタイムパスワードが要るので WSL から本人が回す）。
+2. MedGemma 2 の取得が終わったか（`download_weights.sh medgemma2_26b_a4b` がスナップショットのパスを表示すれば完了）。
+3. キュー名、1 ジョブの上限時間、Apptainer か Singularity か（`module avail`、利用支援ポータル）。課題グループは本人に聞く。
+
+**次にやること**
+1. PBS の投入スクリプトを作る（例 `experiments/0006_20261205_token_head_qwen25vl7b/run_pbs_miyabi.sh`）。`run_slurm.sh` と `scripts/slurm_entry.sh` は Slurm 専用で使えない。要点:
+   - コンテナ（`env/env-aarch64.sif`）の中で **`.venv-tf5-aarch64/bin/python` を直接呼ぶ**。venv の `activate` は filesrv02 の絶対パスを持っているので使わない（`bin/python` は SIF の `/usr/bin/python3` へのリンクなので、場所が変わっても動く）。
+   - `cd <MIYABI_ROOT>` してから `python experiments/0006_.../experiment.py --layer <L> --model <名前> --device-map cuda`。環境変数は `INPUT_DIR=<MIYABI_ROOT>/data/inputs_0006`、`HF_HUB_CACHE`、`HF_HUB_OFFLINE=1`。GPU を使うので `--nv`、clone と `/work` を bind する。
+   - 出力は `outputs/0006_20261205_token_head_qwen25vl7b/<モデル>__layer<L>__folds01234/`（`completion.json` があれば完了）。
+   - Andre の実測は Gemma 3 27B で 1 本約 14.5 時間（A6000 を 2 枚に分けて載せた場合）。上限時間に収まらなければ fold を分ける（`--folds=0,1` など。分割の検査は 0009 にある）。
+2. 小さな動作確認をする。`experiments/0006_.../check_device_parity.py --n 8` を、MedGemma 27B と Gemma 4 26B-A4B で短時間のジョブとして回す（結果は判断に使わない。段階 2 の承認は不要）。
+3. **段階 2（ジョブ投入前）の承認を取り直す。** 承認済みの投入計画（下の節「0006 の Gemma 対応: 段階 2（ジョブ投入前）承認済み」）は Andre と grace01 が前提。実行場所と投入スクリプトが変わるので、`run_pbs_miyabi.sh` と動作確認の結果をコミットして push し、WSL 側で Neon・Astra の審査を受ける（`scripts/review.sh` は WSL にしか無い。Miyabi のエージェントは審査を代行しない）。審査で見てもらう点: (a) 0004・0005 は grace01（GB10）、0006 は Miyabi（H100）になるデバイス差の留保（実測では最終 AUROC の差は最大 0.0042）、(b) 投入スクリプトが `run_slurm.sh` と同じ引数・環境変数を渡しているか。
+4. 承認後に 15 本を投入する。**同時に、Andre で待ちになっている同じ 15 本を取り消す**（MedGemma 27B 30609〜30613、Gemma 4 系 30426〜30430、MedGemma 2 30431〜30435）。取り消しは本人に確認してから。両方で走らせない。
+5. 終わったら出力を filesrv02 に写し（Miyabi → WSL → parent）、0009 を回す。
+
+**Miyabi での注意**
+- ジョブは PBS（`qsub`・`qstat`・`qdel`、`#PBS -q <キュー> -l select=1 -W group_list=<課題グループ>`）。ログインノードで計算・ビルド・大きな取得をしない。
+- `cluster-workflow-guardrails` 第 6 節（審査の役割分担）はここでも効く。Claude は承認済み計画に沿った実装・実行・記録だけを担当し、結果の解釈はしない。
 
 ## 現在の状態
 
