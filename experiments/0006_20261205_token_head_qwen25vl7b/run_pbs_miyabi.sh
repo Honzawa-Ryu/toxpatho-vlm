@@ -6,13 +6,14 @@
 # 投入（clone のルートで。実パスと課題グループはこのリポジトリに書かない）:
 #   mkdir -p logs/0006_20261205_token_head_qwen25vl7b
 #   qsub -W group_list=<課題グループ> \
-#        -v MODEL=medgemma_27b,LAYER=0,FOLDS=0,1,2,3,4,HF_HUB_CACHE=<HF キャッシュ> \
+#        -v MODEL=medgemma_27b,LAYER=0,FOLDS=0:1:2:3:4,HF_HUB_CACHE=<HF キャッシュ> \
 #        experiments/0006_20261205_token_head_qwen25vl7b/run_pbs_miyabi.sh
 #
 #   MODEL         config.yml の alt_models の名前（必須）
 #   LAYER         層（必須）
-#   FOLDS         外側 fold をカンマ区切りで（必須）。config の outer_folds_to_run は [0] なので、
-#                 5 fold を回すときは 0,1,2,3,4 を明示する（出力名は folds01234）
+#   FOLDS         外側 fold を : 区切りで（必須）。qsub -v はコンマで変数を区切るので、0,1,2,3,4 と書くと
+#                 FOLDS=0 だけが渡る。config の outer_folds_to_run は [0] なので、5 fold は 0:1:2:3:4 と
+#                 明示する（出力名は folds01234）
 #   HF_HUB_CACHE  重みの置き場（必須。HF_HUB_OFFLINE=1 で読む）
 #   INPUT_DIR     入力の表の置き場（省略時は <clone>/data/inputs_0006）
 #   DEVICE_MAP    cuda（既定。H100 1 枚に載せる）
@@ -33,7 +34,9 @@ set -euo pipefail
 
 : "${MODEL:?MODEL を -v で渡す（config の alt_models の名前）}"
 : "${LAYER:?LAYER を -v で渡す}"
-: "${FOLDS:?FOLDS を -v で渡す（5 fold なら 0,1,2,3,4）}"
+: "${FOLDS:?FOLDS を -v で渡す（5 fold なら 0:1:2:3:4）}"
+FOLDS="${FOLDS//:/,}"   # experiment.py の --folds はコンマ区切り
+[[ "${FOLDS}" =~ ^[0-4](,[0-4])*$ ]] || { echo "!! FOLDS の形が違う: ${FOLDS}" >&2; exit 1; }
 : "${HF_HUB_CACHE:?HF_HUB_CACHE を -v で渡す}"
 
 # qsub は clone のルートで叩く（PBS_O_WORKDIR = clone）

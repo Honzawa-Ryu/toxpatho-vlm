@@ -9,7 +9,7 @@ Miyabi で新しく起動するエージェントは、まずこの節を読む�
 **決まっていること（本人の決定、2026-12-18）**
 - 0006 の Gemma 系 20 本のうち、まだ始まっていない **MedGemma 27B・Gemma 4 26B-A4B・MedGemma 2（280）の 15 本**を Miyabi-G（GH200、aarch64、H100 96 GB）で回す。Gemma 3 27B の 5 本は Andre で最後まで回す（モデルの中で機械を混ぜない）。
 - データを Miyabi に置くことは本人が確認済み（利用条件に問題なし）。
-- 層は投入計画どおり。Gemma 3 系（MedGemma 27B）は `0 15 31 46 62`、Gemma 4 系は `0 7 15 22 30`。1 ジョブ = 1 層 × 5 fold（`FOLDS=0,1,2,3,4` を明示して渡す。config の既定は fold 0 だけ。Andre の Gemma 3 27B も folds01234 で回っている）。MoE の 2 モデルは config の `moe: true` で 1 パッチずつ流れる。
+- 層は投入計画どおり。Gemma 3 系（MedGemma 27B）は `0 15 31 46 62`、Gemma 4 系は `0 7 15 22 30`。1 ジョブ = 1 層 × 5 fold（Miyabi では `FOLDS=0:1:2:3:4` を明示して渡す（qsub -v はコンマで変数を区切るため）。config の既定は fold 0 だけ。Andre の Gemma 3 27B も folds01234 で回っている）。MoE の 2 モデルは config の `moe: true` で 1 パッチずつ流れる。
 
 **済んだこと**
 - 転送と重み取得のスクリプト: `tools/miyabi/transfer_0006.sh`（WSL で回す）、`tools/miyabi/download_weights.sh`（Miyabi で回す）。
@@ -19,7 +19,7 @@ Miyabi で新しく起動するエージェントは、まずこの節を読む�
   - HF キャッシュ: `<MIYABI_WORK>/data/models/hf_hub`（ジョブの `HF_HUB_CACHE`。`HF_HUB_OFFLINE=1` で回す）
 - 転送: SIF・venv・画像の配列・`data/inputs_0006/` は clone の中にある。`kernels--kernels-community--*`（7 つ）は HF キャッシュではなくホーム直下に展開されていたので、HF キャッシュへコピーした（元は残してある）。照合が「一致」で終わったかは WSL の出力でしか分からない。
 - Miyabi-G の条件（2026-12-18 に確認）: Apptainer 1.3.5（`module load apptainer/1.3.5`）。キューは `debug-g`（30 分）・`short-g`（8 時間）・`regular-g`（48 時間。1〜16 ノードは `small-g` に入る）・`regular-low-g`（12 時間）。**1 ノードのメモリは 100 GiB まで**（grace01 では 110 GB を指定していた）。debug-g と short-g は混みやすい（12/19 未明は 98%・96% 使用中で、regular-g は 76%）。**12/23（水）9:00 に計画停止**。
-- **手順 1（済み）**: `experiments/0006_.../run_pbs_miyabi.sh`（本番用、`regular-g`、24 時間）。`MODEL`・`LAYER`・`FOLDS`・`HF_HUB_CACHE` は必須で、`qsub -W group_list=<課題グループ> -v ...` で渡す。**`FOLDS` は 0,1,2,3,4 を明示する**（config の `outer_folds_to_run` は `[0]`）。
+- **手順 1（済み）**: `experiments/0006_.../run_pbs_miyabi.sh`（本番用、`regular-g`、24 時間）。`MODEL`・`LAYER`・`FOLDS`・`HF_HUB_CACHE` は必須で、`qsub -W group_list=<課題グループ> -v ...` で渡す。**`FOLDS` は `0:1:2:3:4` と : 区切りで明示する**（`-v` はコンマを変数の区切りに使うので、`0,1,2,3,4` だと FOLDS=0 だけが渡る。スクリプトがコンマに直す）（config の `outer_folds_to_run` は `[0]`）。
 - **手順 2（済み）**: `tools/miyabi/smoke_0006_parity.sh`（`debug-g`、1 モデル 1 ジョブ）で `check_device_parity.py --n 8` を流した。どちらも通った（結果は判断に使わない。npz は消した）。
 
   | ジョブ | モデル | 層 | 取れた形 | GPU の最大使用量 | かかった時間 |
