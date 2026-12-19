@@ -39,6 +39,16 @@ Miyabi で新しく起動するエージェントは、まずこの節を読む�
 3. **段階 2（ジョブ投入前）の承認を取り直す。** 承認済みの投入計画（下の節「0006 の Gemma 対応: 段階 2（ジョブ投入前）承認済み」）は Andre と grace01 が前提。実行場所と投入スクリプトが変わるので、`run_pbs_miyabi.sh` と動作確認の結果をコミットして push し、WSL 側で Neon・Astra の審査を受ける（`scripts/review.sh` は WSL にしか無い。Miyabi のエージェントは審査を代行しない）。審査で見てもらう点: (a) 0004・0005 は grace01（GB10）、0006 は Miyabi（H100）になるデバイス差の留保（実測では最終 AUROC の差は最大 0.0042）、(b) 投入スクリプトが `run_slurm.sh` と同じ引数・環境変数を渡しているか、(c) ノードのメモリ上限 100 GiB（grace01 は 110 GB）と上限 24 時間で足りるか（動作確認は 8 枚だけなので、学習時のピークと全体の時間はまだ測っていない）。
 3a. **段階 2 第 1 回の結果（2026-12-19）: Neon・Astra とも条件付き承認**（`docs/reviews/2026-12-19_0006_miyabi_{request,neon,astra}.md`、対象 `f61f2eb`）。両者の条件をまとめた手順:
    1. Miyabi に写したものの照合を記録に残す。`data/inputs_0006/*` と `patches_256_uint8.npy` の md5、SIF の大きさ、venv のファイル数を Miyabi で出し、WSL 側で原本と突き合わせて STATUS に書く。
+      **Miyabi 側の値（2026-12-19 に出した。WSL 側で原本と突き合わせる）**:
+      ```
+      d30b49d5a8cca104de9c566c41958a20  data/inputs_0006/compound_folds.csv
+      5b7f07a9a49b971a7155695e2090b1b2  data/inputs_0006/compounds.csv
+      b29260330ed65d50e8f0a40069e69b88  data/inputs_0006/dev_patch_table.parquet
+      c534bc41cea234d9c5b44d124394bb02  data/inputs_0006/patches.parquet
+      6e284069fb97d95939c13f5cee16a6b0  outputs/0002_20261205_audit_patch_set/default/patches_256_uint8.npy
+      5702127616 env/env-aarch64.sif（バイト）
+      37449 .venv-tf5-aarch64 のファイル数（find | wc -l）
+      ```
    2. MedGemma 2 も `smoke_0006_parity.sh` と同じ動作確認を debug-g で回す（`HF_HUB_OFFLINE=1` で読めるか）。スクリプトに `medgemma2_26b_a4b`（層 0,7,15,22,30）を足す。
    3. 先行の 3 本だけ本番で投入する: 各モデルの層 0（MedGemma 27B は dense、他 2 つは MoE で 1 パッチずつ）。`FOLDS=0:1:2:3:4`。
       終わったら、所要時間（抽出と学習）、GPU のピーク（experiment.log）、ホストのメモリの最大（`qstat -xf <id>` の `resources_used.mem`）を記録する。

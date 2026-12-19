@@ -45,9 +45,10 @@ status=0
 case "${MODEL:-all}" in
   medgemma_27b)   run medgemma_27b   0,15,31,46,62 || status=1 ;;
   gemma4_26b_a4b) run gemma4_26b_a4b 0,7,15,22,30  || status=1 ;;
+  medgemma2_26b_a4b) run medgemma2_26b_a4b 0,7,15,22,30 || status=1 ;;
   all) run medgemma_27b   0,15,31,46,62 || status=1
        run gemma4_26b_a4b 0,7,15,22,30  || status=1 ;;
-  *) echo "!! MODEL は medgemma_27b か gemma4_26b_a4b" >&2; exit 1 ;;
+  *) echo "!! MODEL は medgemma_27b・gemma4_26b_a4b・medgemma2_26b_a4b のどれか" >&2; exit 1 ;;
 esac
 
 rm -rf "${OUT}"   # npz は判断に使わないので残さない
