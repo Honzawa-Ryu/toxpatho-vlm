@@ -10,7 +10,7 @@ slides:
   standalone_url: null          # 外部公開していない（依頼があれば公開する）
   overview_slide_id: null       # 進捗一覧は作っていない
 source: docs/progress_deck/standalone/report/deck.html
-built_at: 2026-12-19
+built_at: 2026-12-19   # 交差確認の決定を反映して作り直した
 pages: 10
 based_on:
   report: docs/report.md        # 段階 3 の承認は 2026-12-16（Neon・Astra）
