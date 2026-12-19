@@ -13,24 +13,30 @@ Miyabi で新しく起動するエージェントは、まずこの節を読む�
 
 **済んだこと**
 - 転送と重み取得のスクリプト: `tools/miyabi/transfer_0006.sh`（WSL で回す）、`tools/miyabi/download_weights.sh`（Miyabi で回す）。
-- 重み: MedGemma 27B・Gemma 4 26B-A4B は取得完了（revision は config と一致）。MedGemma 2 は途中で止まり、取り直し中（ログインノードは 1〜1.5 分で処理を止める。取り直すと続きから進む。大きな取得はプリポストのジョブで回す）。
+- 重み: 3 モデルとも取得完了（revision は config と一致。shard の数は index と一致し、`.incomplete` は無い。2026-12-18 に確認）。
 - 置き場（Miyabi 上の実パスは本人から聞く。このリポジトリは公開なので書かない）:
   - clone: `<MIYABI_ROOT>`
   - HF キャッシュ: `<MIYABI_WORK>/data/models/hf_hub`（ジョブの `HF_HUB_CACHE`。`HF_HUB_OFFLINE=1` で回す）
+- 転送: SIF・venv・画像の配列・`data/inputs_0006/` は clone の中にある。`kernels--kernels-community--*`（7 つ）は HF キャッシュではなくホーム直下に展開されていたので、HF キャッシュへコピーした（元は残してある）。照合が「一致」で終わったかは WSL の出力でしか分からない。
+- Miyabi-G の条件（2026-12-18 に確認）: Apptainer 1.3.5（`module load apptainer/1.3.5`）。キューは `debug-g`（30 分）・`short-g`（8 時間）・`regular-g`（48 時間。1〜16 ノードは `small-g` に入る）・`regular-low-g`（12 時間）。**1 ノードのメモリは 100 GiB まで**（grace01 では 110 GB を指定していた）。debug-g と short-g は混みやすい（12/19 未明は 98%・96% 使用中で、regular-g は 76%）。**12/23（水）9:00 に計画停止**。
+- **手順 1（済み）**: `experiments/0006_.../run_pbs_miyabi.sh`（本番用、`regular-g`、24 時間）。`MODEL`・`LAYER`・`FOLDS`・`HF_HUB_CACHE` は必須で、`qsub -W group_list=<課題グループ> -v ...` で渡す。**`FOLDS` は 0,1,2,3,4 を明示する**（config の `outer_folds_to_run` は `[0]`）。
+- **手順 2（済み）**: `tools/miyabi/smoke_0006_parity.sh`（`debug-g`、1 モデル 1 ジョブ）で `check_device_parity.py --n 8` を流した。どちらも通った（結果は判断に使わない。npz は消した）。
 
-**まだ確かめていないこと**
-1. `transfer_0006.sh` を回したか、照合が「一致」で終わったか。運ぶのは `env/env-aarch64.sif`・`.venv-tf5-aarch64`・`outputs/0002_20261205_audit_patch_set/default/patches_256_uint8.npy`・`data/inputs_0006/`・HF キャッシュの `kernels--kernels-community--*`。無ければ本人に頼む（ワンタイムパスワードが要るので WSL から本人が回す）。
-2. MedGemma 2 の取得が終わったか（`download_weights.sh medgemma2_26b_a4b` がスナップショットのパスを表示すれば完了）。
-3. キュー名、1 ジョブの上限時間、Apptainer か Singularity か（`module avail`、利用支援ポータル）。課題グループは本人に聞く。
+  | ジョブ | モデル | 層 | 取れた形 | GPU の最大使用量 | かかった時間 |
+  |---|---|---|---|---|---|
+  | 4559277 | MedGemma 27B | 0・15・31・46・62 | (8, 256, 5376) | 59.0 GB | 27 秒 |
+  | 4559278 | Gemma 4 26B-A4B | 0・7・15・22・30 | (8, 256, 2816) | 52.2 GB | 27 秒 |
+
+  GPU は GH200（H100 96 GB）1 枚で、コミットは `57aea5b`。最大使用量は grace01 の 30015 と同じ値。ログは `logs/parity/4559277.opbs.OU` と `4559278.opbs.OU`（Miyabi 上）。
 
 **次にやること**
-1. PBS の投入スクリプトを作る（例 `experiments/0006_20261205_token_head_qwen25vl7b/run_pbs_miyabi.sh`）。`run_slurm.sh` と `scripts/slurm_entry.sh` は Slurm 専用で使えない。要点:
+1. （済み、上を参照）PBS の投入スクリプトを作る（例 `experiments/0006_20261205_token_head_qwen25vl7b/run_pbs_miyabi.sh`）。`run_slurm.sh` と `scripts/slurm_entry.sh` は Slurm 専用で使えない。要点:
    - コンテナ（`env/env-aarch64.sif`）の中で **`.venv-tf5-aarch64/bin/python` を直接呼ぶ**。venv の `activate` は filesrv02 の絶対パスを持っているので使わない（`bin/python` は SIF の `/usr/bin/python3` へのリンクなので、場所が変わっても動く）。
    - `cd <MIYABI_ROOT>` してから `python experiments/0006_.../experiment.py --layer <L> --model <名前> --device-map cuda`。環境変数は `INPUT_DIR=<MIYABI_ROOT>/data/inputs_0006`、`HF_HUB_CACHE`、`HF_HUB_OFFLINE=1`。GPU を使うので `--nv`、clone と `/work` を bind する。
    - 出力は `outputs/0006_20261205_token_head_qwen25vl7b/<モデル>__layer<L>__folds01234/`（`completion.json` があれば完了）。
    - Andre の実測は Gemma 3 27B で 1 本約 14.5 時間（A6000 を 2 枚に分けて載せた場合）。上限時間に収まらなければ fold を分ける（`--folds=0,1` など。分割の検査は 0009 にある）。
-2. 小さな動作確認をする。`experiments/0006_.../check_device_parity.py --n 8` を、MedGemma 27B と Gemma 4 26B-A4B で短時間のジョブとして回す（結果は判断に使わない。段階 2 の承認は不要）。
-3. **段階 2（ジョブ投入前）の承認を取り直す。** 承認済みの投入計画（下の節「0006 の Gemma 対応: 段階 2（ジョブ投入前）承認済み」）は Andre と grace01 が前提。実行場所と投入スクリプトが変わるので、`run_pbs_miyabi.sh` と動作確認の結果をコミットして push し、WSL 側で Neon・Astra の審査を受ける（`scripts/review.sh` は WSL にしか無い。Miyabi のエージェントは審査を代行しない）。審査で見てもらう点: (a) 0004・0005 は grace01（GB10）、0006 は Miyabi（H100）になるデバイス差の留保（実測では最終 AUROC の差は最大 0.0042）、(b) 投入スクリプトが `run_slurm.sh` と同じ引数・環境変数を渡しているか。
+2. （済み、上を参照）小さな動作確認をする。`experiments/0006_.../check_device_parity.py --n 8` を、MedGemma 27B と Gemma 4 26B-A4B で短時間のジョブとして回す（結果は判断に使わない。段階 2 の承認は不要）。
+3. **段階 2（ジョブ投入前）の承認を取り直す。** 承認済みの投入計画（下の節「0006 の Gemma 対応: 段階 2（ジョブ投入前）承認済み」）は Andre と grace01 が前提。実行場所と投入スクリプトが変わるので、`run_pbs_miyabi.sh` と動作確認の結果をコミットして push し、WSL 側で Neon・Astra の審査を受ける（`scripts/review.sh` は WSL にしか無い。Miyabi のエージェントは審査を代行しない）。審査で見てもらう点: (a) 0004・0005 は grace01（GB10）、0006 は Miyabi（H100）になるデバイス差の留保（実測では最終 AUROC の差は最大 0.0042）、(b) 投入スクリプトが `run_slurm.sh` と同じ引数・環境変数を渡しているか、(c) ノードのメモリ上限 100 GiB（grace01 は 110 GB）と上限 24 時間で足りるか（動作確認は 8 枚だけなので、学習時のピークと全体の時間はまだ測っていない）。
 4. 承認後に 15 本を投入する。Andre で待ちになっていた同じ 15 本（MedGemma 27B 30609〜30613、Gemma 4 系 30426〜30430、MedGemma 2 30431〜30435）は、本人の指示で 2026-12-18 に取り消し済み（どれも開始前）。Andre に残るのは Gemma 3 27B の 30423・30424（実行中）と 30425（待ち）。Miyabi の準備が止まったら、Andre で出し直す。
 5. 終わったら出力を filesrv02 に写し（Miyabi → WSL → parent）、0009 を回す。
 
