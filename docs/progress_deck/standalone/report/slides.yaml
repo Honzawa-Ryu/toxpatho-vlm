@@ -1,0 +1,28 @@
+# 単独で読める確認スライドの記録（agent-skills の progress-deck「成果物の記録」）。
+# このリポジトリには tools/progress_deck/ と templates/report.yaml が無いので、
+# experiments/<exp>/report.yaml ではなくこのフォルダに置く。
+#
+# 対象は 1 つの実験ではなく、docs/report.md（段階 3 の承認済み）の主な結果をまとめたもの。
+# 作り直し: ~/workspace/.venv-analysis/bin/python tools/standalone_deck_figures.py
+#           ~/workspace/.venv-analysis/bin/python tools/standalone_deck_build.py
+slides:
+  standalone_pdf: docs/progress_deck/standalone/report/report.pdf
+  standalone_url: null          # 外部公開していない（依頼があれば公開する）
+  overview_slide_id: null       # 進捗一覧は作っていない
+source: docs/progress_deck/standalone/report/deck.html
+built_at: 2026-12-19   # 交差確認の決定を反映して作り直した
+pages: 10
+based_on:
+  report: docs/report.md        # 段階 3 の承認は 2026-12-16（Neon・Astra）
+  commit: 20b32dd               # 図の数値を読んだ時点の作業ツリー
+figures:
+  # 既存（tools/report_figures.py）
+  - path: docs/figures/fig1_rq1_auroc.png
+  - path: docs/figures/fig2_rq1_forest.png
+  - path: docs/figures/fig3_layer_curve.png
+  - path: docs/figures/fig4_rq2_polygon.png
+  # このスライド用（tools/standalone_deck_figures.py）
+  - path: docs/progress_deck/standalone/report/figures/s1_readout_schematic.png
+  - path: docs/progress_deck/standalone/report/figures/s2_vs_uni2h.png
+  - path: docs/progress_deck/standalone/report/figures/s3_study_identity.png
+# 7 点とも PDF 上で実際に開いて、ラベルの可読性と説明との一致を確かめた（2026-12-19）。
