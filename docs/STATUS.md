@@ -22,8 +22,9 @@
 | 4618060〜4618063 | MedGemma 2（280） | 7・15・22・30 | 1 |
 
 - 済みの分の経路: 層 0 の 3 本（4568110・4568111・4569697）は従来（0）、MedGemma 27B 層 15（4589588）は 1。
-- まだ出していない: MedGemma 27B の層 46・62（層 31 の結果のあと）、交差確認の Gemma 3 27B 層 62。
-- **交差確認は重みの取得で止まっている**: `download_weights.sh gemma3_27b` は 401 で失敗（この環境の `HF_TOKEN` が無効。`whoami` も通らない）。取れたのは README だけ。有効なトークン（Gemma 3 の利用規約に同意済みのアカウント）が要る。
+- まだ出していない: MedGemma 27B の層 46・62（層 31 の結果のあと）。
+- 交差確認の重み: 1 回目は 401（この環境の `HF_TOKEN` が無効だった）。本人がトークンを置き直し、12/24 19 時前に `download_weights.sh gemma3_27b` で取得した。revision `005ad34…`（config と一致）、52 GB、shard 12/12、`.incomplete` なし。
+- **交差確認を投入（12/24 19 時前、本人の了承済み、コミット `d01d50b`、未コミット変更 0 件）**: Gemma 3 27B 層 62 = **4618360**（regular-g、24 時間、`FOLDS=0:1:2:3:4`、**`TOKEN_HEAD_FAST_CV=0`**、`DEVICE_MAP=cuda`）。投入直前に `qstat` と出力先に同じ条件が無いことを確かめた。オフラインでの読み込みの動作確認はしていない。
 
 **12/24 夜 交差確認の判定基準（集計の前の約束。本人の了承、2026-12-24。第 3 回の Astra の案 B）**
 - 対象: Gemma 3 27B 層 62 の Miyabi（H100、`cuda`、`TOKEN_HEAD_FAST_CV=0`）と Andre（30425）。差は 0009 の `summary.csv` の `within_wsi` 列（`method` は `qwen_tok_plain_L62`・`qwen_tok_hard_L62`、2 所見 × N1〜N3 の 12 条件）の Miyabi − Andre。丸める前の値で判定する。
