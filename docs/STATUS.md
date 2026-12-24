@@ -2,6 +2,11 @@
 
 最終更新: 2026-12-24
 
+**12/24 夕 審査（対象 `9636af6`）**　[依頼](reviews/2026-12-24_0006_miyabi_2_request.md)。残り 11 本の投入は [Neon](reviews/2026-12-24_0006_miyabi_2_neon.md) が条件付き承認（Astra は 12/21 に承認済み）。交差確認の設計は Neon と [Astra](reviews/2026-12-24_0006_miyabi_2_crosscheck_astra.md) がどちらも条件付き承認。**まだ投入しない。**
+- 投入前の条件（Neon）: (1) 4589588 で走った未コミット差分が `120e1e8` と同じかを Miyabi で照合する。確かめられなければクリーンな clone で層 15 を回し直す。残りは未コミット変更 0 件で投入する。(2) MedGemma 27B の残り 3 本は 1 本先行させるか、OOM のとき `TOKEN_HEAD_FAST_CV=0` へ落とす手順を先に決める。MoE の 8 本は一括でよい。(3) 各ジョブの `TOKEN_HEAD_FAST_CV` を STATUS に記録する（`results.json` には残らない）。(4) 投入直前に `qstat` と出力先を確かめ、`FOLDS=0:1:2:3:4` と `TOKEN_HEAD_FAST_CV=1` を明示する。
+- 交差確認で両者が一致した設計: Gemma 3 27B の層 62 を Miyabi-G で 1 本（5 fold、`--device-map cuda`、**従来の経路 `TOKEN_HEAD_FAST_CV=0`**）、Andre の 30425 と比べる。重みは config の revision で取得する。投入は残り 11 本と同時でよい。許容幅は結果を見る前に AUROC 0.005 で固定し、12 条件（2 所見 × N1〜N3 × plain/hard）で見る。
+- 両者で違う点（**本人の判断待ち**）: Neon は 3 段階（0.005 以下で全条件同符号でなければ「効かない」、0.015 以下は留保、0.015 超は Gemma 3 27B を Miyabi でそろえ直す材料）。Astra は 0.005 の 1 段階に加え、0009 で Andre の層 62 を Miyabi の結果に差し替えて、選ばれる層・最終の AUROC・MedGemma との対応差の解釈が変わるかも見る。合格でも「層 62 の交差確認では結論に影響しなかった」と限定して書く。
+
 **12/24 更新**　高速化版の先行 1 本（MedGemma 27B 層 15、4589588、`TOKEN_HEAD_FAST_CV=1`）は 12/24 04:37 に正常終了（`Exit_status=0`、`completion.json` あり、実行時は `da13f43` に未コミットの高速化差分）。所要 1 時間 37 分 49 秒（層 0 の 4568110 は 2 時間 54 分 46 秒）。抽出 545 秒、T は `cuda:0` に常駐、GPU は抽出 55.0 GB・学習 46.5 GB（experiment.log）、PBS の GPU 最大 72.1 GiB、**PBS のホスト 95.2 GiB**（99805440 kb、上限 100 GiB）。
 ホストが層 0 の 72.8 GiB から増えた理由を debug-g で測った（4616140、`tools/miyabi/check_host_mem.sh`、26 秒、抽出・学習なし、T は同じ形のゼロ埋め）。プロセスの RSS は重みを読んだ直後 0.8 GiB（重みは mmap で、匿名メモリにならない）、T を CPU に確保した時点で最大 25.6 GiB、T を GPU へ移すと 0.7 GiB。それでも PBS の `resources_used.mem` は 88.2 GiB（92504768 kb）だった。つまり **PBS の値はプロセスの常駐量ではなく、重み（約 50 GiB）などのファイルキャッシュを含む**。高速化で増えたのではない。留保: コンテナの中から cgroup の内訳は読めなかった（anon・file の直接の値は無い）。88.2 GiB のうち重み＋T（約 76 GiB）を超える約 12 GiB の中身は未確認。本番の抽出・学習中の RSS は測っていない。
 残り 11 本は Neon の第 2 回（この実測を添える）の承認後。
