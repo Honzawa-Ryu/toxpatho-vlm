@@ -22,6 +22,8 @@ def gather_rows(T: torch.Tensor, rows: np.ndarray, dev, chunk: int = 1024) -> to
     T は CPU でも GPU でもよい。戻り値は T[rows] と同じ値・同じ並び。
     """
     r = torch.as_tensor(np.asarray(rows), dtype=torch.long)
+    if T.is_cuda and torch.device(dev).type == "cuda":
+        return T.index_select(0, r.to(T.device)).to(dev)
     out = torch.empty((len(r), T.shape[1], T.shape[2]), dtype=T.dtype, device=dev)
     for i in range(0, len(r), chunk):
         out[i:i + chunk] = T[r[i:i + chunk]].to(dev)
@@ -77,7 +79,7 @@ def train_head(Ttr: torch.Tensor, ytr: np.ndarray, w: np.ndarray, lr: float, tau
 
 def cv_token_head(T: torch.Tensor, y: np.ndarray, usable: np.ndarray, fold: np.ndarray, run_folds: list[int], n_folds: int,
                   comp: np.ndarray, hc: dict, cap: float, tie_eps: float, wsi_auc, inner_folds, compound_capped_weights,
-                  log=None, dev=None):
+                  log=None, dev=None, reuse_inner=False):
     """外側 fold ごとに内側 CV で (学習率, 温度, ステップ) を選び、学習側全体で学習し直して test のスコアを出す。
 
     T は CPU でも GPU でもよい。学習側・検証側の行だけを dev（既定は T の置き場）に切り出して使う。
@@ -89,6 +91,8 @@ def cv_token_head(T: torch.Tensor, y: np.ndarray, usable: np.ndarray, fold: np.n
     tok_scores = np.full((N, n_tok), np.nan, dtype=np.float16)
     patch_scores = np.full(N, np.nan)
     chosen, inner_rows = {}, []
+    # 同じ3 foldでの学習は2回現れる。検証値は共有せず、係数だけをこの呼び出し内で再利用。
+    cache = {}
     for k in run_folds:
         tr_folds = [f for f in range(n_folds) if f != k]
         grid = {}
@@ -97,13 +101,37 @@ def cv_token_head(T: torch.Tensor, y: np.ndarray, usable: np.ndarray, fold: np.n
             iv = np.where(usable & (fold == v))[0]
             w = compound_capped_weights(comp[itr], y[itr], cap)
             # 格子の 16 通りで同じ行を使うので、切り出しは 1 回だけにする
-            Titr, Tiv = gather_rows(T, itr, dev), gather_rows(T, iv, dev)
+            if not reuse_inner:
+                Titr, Tiv = gather_rows(T, itr, dev), gather_rows(T, iv, dev)
+                for lr in hc["lr_grid"]:
+                    for tau in hc["temperature_grid"]:
+                        h = train_head(Titr, y[itr], w, lr, tau, hc["steps"], hc["eval_every"], Tiv,
+                                       lambda s, iv=iv: wsi_auc(iv, y, s))
+                        for e in h["hist"]:
+                            grid.setdefault((lr, tau, e["step"]), []).append(e["val"])
+                del Titr, Tiv
+                torch.cuda.empty_cache()
+                continue
+            key = itr.tobytes()
+            saved = cache.pop(key, None)
+            Titr = gather_rows(T, itr, dev) if saved is None else None
+            Tiv = gather_rows(T, iv, dev)
+            histories = {}
             for lr in hc["lr_grid"]:
                 for tau in hc["temperature_grid"]:
-                    h = train_head(Titr, y[itr], w, lr, tau, hc["steps"], hc["eval_every"], Tiv,
-                                   lambda s, iv=iv: wsi_auc(iv, y, s))
-                    for e in h["hist"]:
-                        grid.setdefault((lr, tau, e["step"]), []).append(e["val"])
+                    if saved is None:
+                        hist = train_head(Titr, y[itr], w, lr, tau, hc["steps"], hc["eval_every"])["hist"]
+                        histories[lr, tau] = hist
+                    else:
+                        hist = saved[lr, tau]
+                    with torch.no_grad():
+                        scores = torch.stack([pooled_logits(Tiv, e["wt"], e["b"], tau)
+                                              for e in hist]).cpu().numpy()
+                    for e, s in zip(hist, scores):
+                        val = wsi_auc(iv, y, s) if np.isfinite(s).all() else float("nan")
+                        grid.setdefault((lr, tau, e["step"]), []).append(val)
+            if saved is None and v in run_folds:
+                cache[key] = histories
             del Titr, Tiv
             torch.cuda.empty_cache()
         means = {key: float(np.nanmean(v)) for key, v in grid.items()}

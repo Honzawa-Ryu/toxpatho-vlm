@@ -63,7 +63,7 @@ nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
 # clone・入力・HF キャッシュを見せる（どれも /work の下だが、置き場を変えても動くように個別に渡す）
 apptainer exec --nv \
   --bind "${PROJECT_ROOT}" --bind "${INPUT_DIR}" --bind "${HF_HUB_CACHE}" \
-  --env PROJECT_ROOT="${PROJECT_ROOT}",EXP_NAME="${EXP_NAME}",INPUT_DIR="${INPUT_DIR}" \
+  --env TOKEN_HEAD_FAST_CV="${TOKEN_HEAD_FAST_CV:-0}" --env PROJECT_ROOT="${PROJECT_ROOT}",EXP_NAME="${EXP_NAME}",INPUT_DIR="${INPUT_DIR}" \
   --env HF_HUB_CACHE="${HF_HUB_CACHE}",HF_HUB_OFFLINE=1,VENV_FLAVOR="${VENV_FLAVOR}",CUDA_HOME=/usr/local/cuda \
   "${SIF}" \
   bash -c "cd '${PROJECT_ROOT}' && exec '${PY}' experiments/${EXP_NAME}/experiment.py \
